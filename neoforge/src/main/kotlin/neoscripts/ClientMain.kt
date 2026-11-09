@@ -1,0 +1,169 @@
+package com.nekiplay.neoscripts
+
+import com.nekiplay.neoscripts.client.events.main.EventBus
+import com.nekiplay.neoscripts.client.features.commands.impl.LuaCommand
+import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
+import com.nekiplay.neoscripts.common.features.lua.LuaManager
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.Textures
+import com.nekiplay.neoscripts.client.features.lua.objects.render.TwoRenderObject
+import com.nekiplay.neoscripts.client.features.lua.objects.render.WorldRendererObject
+import com.nekiplay.neoscripts.client.features.modules.ModuleManager.registerInbuilt
+import com.nekiplay.neoscripts.client.sugar.MiningHandler
+import com.nekiplay.neoscripts.client.utils.Utils
+import com.nekiplay.neoscripts.client.utils.render.RenderHelper
+import com.nekiplay.neoscripts.client.utils.scheduler.Scheduler
+import com.nekiplay.neoscripts.common.network.NeoPacketSenders
+import com.nekiplay.neoscripts.common.util.NeoPlatform
+import io.github.classgraph.ClassGraph
+import net.minecraft.ChatFormatting
+import net.minecraft.client.Minecraft
+import net.minecraft.resources.Identifier
+import net.neoforged.bus.api.SubscribeEvent
+import net.neoforged.neoforge.client.event.RenderGuiEvent
+import net.neoforged.neoforge.common.NeoForge
+import net.neoforged.neoforge.client.network.ClientPacketDistributor
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
+import java.io.File
+import java.nio.file.Path
+
+object ClientMain {
+    const val NAMESPACE: String = "neoscripts"
+
+    @JvmStatic
+    fun id(path: String): Identifier {
+        return Identifier.fromNamespaceAndPath(NAMESPACE, path)
+    }
+
+    const val MOD_ID: String = "neoscripts"
+    @JvmField
+    val LOGGER: Logger? = LoggerFactory.getLogger(MOD_ID)
+    @JvmField
+    var LUA_MANAGER: LuaManager? = null
+    @JvmField
+    val CONFIG_DIR: Path = NeoPlatform.configDir.resolve(MOD_ID)
+
+    /**
+     * Папка автозапуска скриптов клиента: <папка игры>/neoscripts/autostart.
+     * Все .lua файлы из неё выполняются при старте игры.
+     */
+    @JvmField
+    val AUTOSTART_DIR: Path = NeoPlatform.gameDir.resolve(MOD_ID).resolve("autostart")
+
+    val PREFIX: String =
+        ChatFormatting.GRAY.toString() + "[" + ChatFormatting.GOLD + "Neo Scripts" + ChatFormatting.GRAY + "] " + ChatFormatting.RESET
+    const val LOG_PREFIX: String = "[Neo Scripts] "
+    @JvmField
+    var neuDir: File? = null
+    @JvmField
+    var mc: Minecraft? = null
+
+    /** Не-null доступ к клиенту для Kotlin-кода (заполняется в onInitializeClient). */
+    val mcSafe: Minecraft
+        get() = mc ?: Minecraft.getInstance()
+    var INSTANCE: ClientMain? = null
+
+    @Deprecated("")
+    fun Main() {
+        INSTANCE = this
+    }
+
+    fun getInstance(): ClientMain? {
+        return INSTANCE
+    }
+
+    fun saveConfig() {
+        for (script in LUA_MANAGER!!.getLoadedScripts()) {
+            LUA_MANAGER!!.unloadScript(script.scriptName)
+        }
+    }
+
+    fun onInitializeClient() {
+        mc = Minecraft.getInstance()
+        neuDir = NeoPlatform.configDir.resolve("neoscripts").toFile()
+        neuDir!!.mkdirs()
+        LUA_MANAGER = LuaManager(NeoPlatform.configDir.toFile())
+        val scriptsDir: File = File(neuDir, "scripts")
+        if (!scriptsDir.exists()) {
+            scriptsDir.mkdir()
+        }
+        val libsDir = File(scriptsDir, "libs")
+        if (!libsDir.exists()) {
+            libsDir.mkdir()
+        }
+        // Папка автозапуска в директории игры
+        java.nio.file.Files.createDirectories(AUTOSTART_DIR)
+
+        Runtime.getRuntime().addShutdownHook(Thread(Runnable { saveConfig() }))
+
+        NeoForge.EVENT_BUS.register(LuaCommand)
+        NeoForge.EVENT_BUS.register(this)
+
+        // Load events
+        RenderHelper.init()
+        registerInbuilt()
+        Utils.init()
+        MiningHandler.init()
+
+        Scheduler.INSTANCE.scheduleCyclic(Runnable { Utils.update() }, 20)
+
+        val classes = HashSet<Class<*>>()
+
+        ClassGraph()
+            .enableClassInfo()
+            .enableMethodInfo()
+            .enableAnnotationInfo()
+            .ignoreClassVisibility()
+            .ignoreMethodVisibility()
+            .ignoreFieldVisibility()
+            .acceptPackages("com.nekiplay.neoscripts.client")
+            .rejectPackages("com.nekiplay.neoscripts.common.mixins")
+            .scan()
+            .use { result ->
+                for (classInfo in result.allClasses) {
+                    if (!classInfo.isStandardClass) continue
+                    classes.add(classInfo.loadClass())
+                }
+            }
+
+        EventBus.init(classes)
+
+        // Packets: client -> server via a mixin-free sender
+        NeoPacketSenders.clientSender = { payload ->
+            ClientPacketDistributor.sendToServer(payload)
+            true
+        }
+
+        // Общие скрипты автозапуска (<папка игры>/neoscripts/autostart) НЕ запускаются
+        // здесь: ServerMain.onInitialize выполняется и на клиенте, и на сервере.
+    }
+
+    @SubscribeEvent
+    fun onRenderGui(event: RenderGuiEvent.Post) {
+        val graphics = event.guiGraphics
+        // 0. Отрисовка иконок предметов для захвата текстур (textures lib)
+        try {
+            Textures.onGuiExtract(graphics)
+        } catch (_: Exception) {
+        }
+
+        // 1. Обновляем контекст в TwoRenderObject перед отрисовкой
+        TwoRenderObject.extractBeforeMiscOverlay(graphics, Minecraft.getInstance().deltaTracker)
+
+        // 2. Отрисовываем Lua-скрипты
+        LUA_MANAGER?.scripts?.values?.forEach { script ->
+            if (script is LuaClientScript) {
+                try {
+                    script.on2DRenderTick(graphics)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+
+    @SubscribeEvent
+    fun onClientLoggingOut(event: net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut) {
+        WorldRendererObject.clearGlyphCache()
+    }
+}

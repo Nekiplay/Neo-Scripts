@@ -19,4 +19,9 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
 }
 
-include("fabric")
+// -PneoforgeOnly keeps the Fabric project out of the configuration when its
+// Maven repositories are unreachable (useful while working on the NeoForge port).
+if (!providers.gradleProperty("neoforgeOnly").isPresent) {
+    include("fabric")
+}
+include("neoforge")
