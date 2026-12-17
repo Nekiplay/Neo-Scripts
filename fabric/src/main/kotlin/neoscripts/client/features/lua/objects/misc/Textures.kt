@@ -1,6 +1,7 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.misc
 
-import com.mojang.blaze3d.opengl.GlTextureView
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.imguiId
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.registerImage
 import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaBlockState
@@ -11,12 +12,10 @@ import com.nekiplay.neoscripts.common.mixins.renderer.ItemStackRenderStateAccess
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.model.EntityModel
 import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.client.renderer.entity.LivingEntityRenderer
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState
 import net.minecraft.client.renderer.item.ItemStackRenderState
-import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.client.renderer.texture.TextureAtlasSprite
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
@@ -24,6 +23,7 @@ import net.minecraft.util.RandomSource
 import net.minecraft.world.item.ItemDisplayContext
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.level.block.Block
 import org.luaj.vm2.LuaUserdata
 import org.luaj.vm2.LuaValue
@@ -32,9 +32,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import java.util.function.Supplier
 
 class Textures(private val script: LuaClientScript? = null) : LuaValue() {
 
@@ -55,7 +53,11 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         return when (key.tojstring()) {
             "getFromItem", "getItemTexture", "item" -> GetFromItem()
             "getFromBlock", "getBlockTexture", "block" -> GetFromBlock()
-            "getFromEntity", "getSkin", "entity" -> GetFromEntity()
+            "getFromEntity", "getSkin", "entity", "skin" -> LiveTexture(Part.BODY)
+            "head" -> LiveTexture(Part.HEAD)
+            "cape" -> LiveTexture(Part.CAPE)
+            "elytra" -> LiveTexture(Part.ELYTRA)
+            "resource" -> LiveTexture(Part.RESOURCE)
             "clear", "clearCache", "cleanup" -> ClearCache()
             else -> super.get(key)
         }
@@ -92,20 +94,50 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         }
     }
 
-    private inner class GetFromEntity : OneArgFunction() {
-        override fun call(arg: LuaValue): LuaValue {
-            val entity = arg.toEntity() ?: return NIL
-            val texId = resolveEntityTexture(entity) ?: return NIL
-            val key = "skin|" + texId.toString()
-            cache[key]?.let { return it }
+    private enum class Part { BODY, HEAD, CAPE, ELYTRA, RESOURCE }
 
-            val handle = ItemTexture(this@Textures, key, owns = false)
-            handle.identifier = texId
-            cache[key] = handle
-            handle.gpuId()
-            return handle
+    // Retain UUIDs or names only. A handle must never pin an old entity or world.
+    private inner class LiveTexture(private val part: Part) : OneArgFunction() {
+        override fun call(arg: LuaValue): LuaValue {
+            val mc = Minecraft.getInstance()
+            if (part == Part.RESOURCE) {
+                val id = Identifier.tryParse(arg.checkjstring()) ?: return NIL
+                return borrowed("resource|$id") {
+                    id.takeIf { mc.resourceManager.getResource(it).isPresent }
+                }
+            }
+
+            val entity = arg.toEntity()
+            val uuid = entity?.uuid
+            val name = if (arg.type() == TSTRING) arg.tojstring() else null
+            if (uuid == null && name == null) return NIL
+            if (entity != null && entity !is AbstractClientPlayer &&
+                (part != Part.BODY || entity !is LivingEntity)) return NIL
+            val key = if (uuid != null) "uuid|$uuid" else "name|$name"
+            val requested = part
+            return borrowed("$part|$key", part == Part.HEAD) {
+                val current = uuid?.let { mc.level?.getEntity(it) }
+                if (current != null && current !is AbstractClientPlayer) {
+                    if (requested == Part.BODY) resolveEntityTexture(current) else null
+                } else {
+                    val skin = when {
+                        current is AbstractClientPlayer -> current.skin
+                        uuid != null -> mc.connection?.getPlayerInfo(uuid)?.skin
+                        name != null -> mc.connection?.getPlayerInfo(name)?.skin
+                        else -> null
+                    }
+                    when (requested) {
+                        Part.BODY, Part.HEAD -> skin?.body()?.texturePath()
+                        Part.CAPE -> skin?.cape()?.texturePath()
+                        Part.ELYTRA -> skin?.elytra()?.texturePath()
+                    }
+                }
+            }
         }
     }
+
+    private fun borrowed(key: String, head: Boolean = false, lookup: () -> Identifier?): ItemTexture =
+        cache.computeIfAbsent(key) { ItemTexture(this, it, lookup, head) }
 
     private inner class ClearCache : ZeroArgFunction() {
         override fun call(): LuaValue {
@@ -117,8 +149,9 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
     class ItemTexture internal constructor(
         private val owner: Textures,
         private val cacheKey: String?,
-        private val owns: Boolean = true
-    ) : LuaUserdata(AtomicInteger(0)) {
+        private val lookup: (() -> Identifier?)? = null,
+        internal val head: Boolean = false
+    ) : LuaUserdata(AtomicLong()) {
 
         internal var identifier: Identifier? = null
 
@@ -129,17 +162,35 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             return when (key.tojstring()) {
                 "getId", "getGlId", "getTextureId" -> GetId()
                 "isReady" -> IsReady()
+                "getWidth" -> Dimension(true)
+                "getHeight" -> Dimension(false)
+                "getState" -> object : ZeroArgFunction() {
+                    override fun call(): LuaValue = valueOf(when {
+                        released -> "released"
+                        gpuId() != 0L -> "ready"
+                        else -> "pending"
+                    })
+                }
                 "release" -> Release()
                 else -> super.get(key)
             }
         }
 
         private inner class GetId : ZeroArgFunction() {
-            override fun call(): LuaValue = valueOf(gpuId())
+            override fun call(): LuaValue = valueOf(gpuId().toDouble())
         }
 
         private inner class IsReady : ZeroArgFunction() {
             override fun call(): LuaValue = valueOf(gpuId() > 0)
+        }
+
+        private inner class Dimension(private val width: Boolean) : ZeroArgFunction() {
+            override fun call(): LuaValue {
+                if (gpuId() == 0L) return valueOf(0)
+                if (head) return valueOf(8)
+                val view = Minecraft.getInstance().textureManager.getTexture(identifier ?: return valueOf(0)).textureView
+                return valueOf(if (width) view.getWidth(0) else view.getHeight(0))
+            }
         }
 
         private inner class Release : ZeroArgFunction() {
@@ -149,25 +200,27 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             }
         }
 
-        fun gpuId(): Int {
-            val current = (m_instance as AtomicInteger).get()
-            if (current != 0 || owns || released) return current
+        private var resolvedFrame = -1L
 
-            // Non-owning handle: texture may appear later (e.g. skin still downloading).
-            val id = identifier ?: return 0
-            return try {
-                val view = Minecraft.getInstance().textureManager.getTexture(id)?.getTextureView() as? GlTextureView
-                val glId = view?.texture()?.glId() ?: 0
-                if (glId != 0) (m_instance as AtomicInteger).set(glId)
-                glId
+        fun gpuId(): Long {
+            val current = m_instance as AtomicLong
+            if (released) return 0L
+            val resolve = lookup ?: return current.get()
+            if (resolvedFrame == frame) return current.get()
+            resolvedFrame = frame
+            val result = try {
+                identifier = resolve()
+                identifier?.let { Minecraft.getInstance().textureManager.getTexture(it).imguiId() } ?: 0L
             } catch (e: Exception) {
-                0
+                0L
             }
+            current.set(result)
+            return result
         }
 
         fun releaseTexture() {
             try {
-                if (owns) {
+                if (lookup == null) {
                     identifier?.let { id ->
                         Minecraft.getInstance().textureManager.release(id)
                     }
@@ -177,7 +230,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             } finally {
                 released = true
                 identifier = null
-                (m_instance as AtomicInteger).set(0)
+                (m_instance as AtomicLong).set(0)
                 cacheKey?.let { owner.cache.remove(it, this) }
             }
         }
@@ -185,26 +238,22 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         override fun typename(): String = "texture"
     }
 
-    /** Resolves the skin texture identifier of an entity (player skins or living-entity textures). */
+    /** Use a separate render state so a Lua lookup cannot mutate the active frame. */
     private fun resolveEntityTexture(entity: Entity): Identifier? {
         return try {
-            if (entity is AbstractClientPlayer) {
-                return entity.skin.body().texturePath()
-            }
-            val mc = Minecraft.getInstance()
-            val state = mc.entityRenderDispatcher.extractEntity(entity, 0f) as? LivingEntityRenderState
-                ?: return null
+            val renderer = Minecraft.getInstance().entityRenderDispatcher.getRenderer(entity)
+            val state = renderer.createRenderState(entity, 0f) as? LivingEntityRenderState ?: return null
             @Suppress("UNCHECKED_CAST")
-            val renderer = mc.entityRenderDispatcher.getRenderer(state)
-                as? LivingEntityRenderer<Entity, LivingEntityRenderState, EntityModel<in LivingEntityRenderState>>
-            renderer?.getTextureLocation(state)
+            val living = renderer as? LivingEntityRenderer<*, LivingEntityRenderState, *>
+            living?.getTextureLocation(state)
         } catch (e: Exception) {
             null
         }
     }
 
     /** Releases every GPU texture owned by this script instance. Called automatically on script unload. */
-    fun cleanup() {        Pipeline.removeJobsOf(this)
+    fun cleanup() {
+        Pipeline.removeJobsOf(this)
         for (handle in cache.values.toList()) {
             handle.releaseTexture()
         }
@@ -215,8 +264,8 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
     private val cache = ConcurrentHashMap<String, ItemTexture>()
 
     companion object Pipeline {
+        private var frame = 0L
         private val instances = CopyOnWriteArrayList<Textures>()
-        private val textureCounter = AtomicLong()
         private val pendingJobs = ConcurrentLinkedQueue<CaptureJob>()
 
         @Volatile
@@ -274,6 +323,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         /** Called after a fully rendered frame. */
         @JvmStatic
         fun onFrameRendered() {
+            frame++
             if (!captureInFlight) return
             val batch = activeBatch ?: run {
                 captureInFlight = false
@@ -370,18 +420,11 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
                     image.close()
                     return
                 }
-                val name = "item_texture_${textureCounter.incrementAndGet()}"
-                val identifier = Identifier.fromNamespaceAndPath("neoscripts", name)
-                val manager = Minecraft.getInstance().textureManager
-                manager.register(identifier, DynamicTexture(Supplier { name }, image))
-
-                val view = manager.getTexture(identifier)?.getTextureView() as? GlTextureView
-                val glId = view?.texture()?.glId() ?: 0
-                handle.identifier = identifier
-                (handle.m_instance as AtomicInteger).set(glId)
+                val registered = registerImage(image)
+                handle.identifier = registered.identifier
+                (handle.m_instance as AtomicLong).set(registered.id)
             } catch (e: Exception) {
                 e.printStackTrace()
-                image.close()
             }
         }
 

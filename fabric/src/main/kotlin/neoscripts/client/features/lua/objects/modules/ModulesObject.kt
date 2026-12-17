@@ -108,7 +108,6 @@ class ModulesObject: LuaValue() {
         override fun call(arg: LuaValue): LuaValue {
             val file = File(arg.tojstring())
             if (file.exists()) {
-                ClientMain.LUA_MANAGER?.unloadScript(file.nameWithoutExtension)
                 val script = ClientMain.LUA_MANAGER?.getScript(file, false, null)
                 if (script != null) {
                     ClientMain.LUA_MANAGER?.executeScript(file, script)

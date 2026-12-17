@@ -244,10 +244,7 @@ object LuaCommand {
         }
 
         try {
-            // Сначала выгружаем существующий скрипт, если он загружен
-            val wasLoaded = luaManager.unloadScript(scriptFile.nameWithoutExtension)
-
-            // Затем загружаем скрипт
+            val wasLoaded = luaManager.scripts.containsKey(scriptFile.nameWithoutExtension)
             val script = luaManager.getScript(scriptFile, true, source.server)
             if (script != null) {
                 val result = luaManager.executeScript(scriptFile, script)

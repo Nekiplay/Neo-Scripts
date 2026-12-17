@@ -6,6 +6,7 @@ import com.mojang.brigadier.suggestion.SuggestionProvider
 import com.mojang.brigadier.suggestion.Suggestions
 import com.mojang.brigadier.suggestion.SuggestionsBuilder
 import com.nekiplay.neoscripts.ClientMain
+import com.nekiplay.neoscripts.common.features.lua.LuaManager
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.client.utils.Utils
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
@@ -37,6 +38,23 @@ object LuaCommand {
 
     fun register(dispatcher: CommandDispatcher<FabricClientCommandSource>, registryAccess: CommandBuildContext) {
         val luaCommand = ClientCommands.literal("lua")
+            .then(ClientCommands.literal("check")
+                .then(ClientCommands.argument("filename", StringArgumentType.string())
+                    .suggests(SCRIPT_SUGGESTION_PROVIDER)
+                    .executes { context ->
+                        val file = resolveScriptFile(File("config/neoscripts/scripts"),
+                            StringArgumentType.getString(context, "filename"))
+                        try {
+                            LuaManager.loadChunk(file, file.name, org.luaj.vm2.lib.jse.JsePlatform.standardGlobals())
+                            context.source.sendFeedback(Component.literal("${ClientMain.PREFIX}§a${file.name} parsed successfully. No code ran."))
+                            1
+                        } catch (e: Exception) {
+                            context.source.sendFeedback(Component.literal("${ClientMain.PREFIX}§c${file.name}: ${e.message}"))
+                            0
+                        }
+                    }
+                )
+            )
             .then(ClientCommands.literal("load")
                 .then(ClientCommands.argument("filename", StringArgumentType.string())
                     .suggests(SCRIPT_SUGGESTION_PROVIDER)
@@ -276,10 +294,7 @@ object LuaCommand {
         }
 
         try {
-            // Сначала выгружаем существующий скрипт, если он загружен
-            val wasLoaded = luaManager?.unloadScript(scriptFile.nameWithoutExtension)
-            
-            // Затем загружаем скрипт
+            val wasLoaded = luaManager?.scripts?.containsKey(scriptFile.nameWithoutExtension)
             val script = ClientMain.LUA_MANAGER?.getScript(scriptFile, false, null)
             if (script != null) {
                 val result = luaManager?.executeScript(scriptFile, script)

@@ -1,8 +1,10 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui
 
-import com.mojang.blaze3d.opengl.GlTextureView
+import cn.enaium.fabric.imgui.TextureBindings
 import com.mojang.blaze3d.platform.NativeImage
-import com.nekiplay.neoscripts.ClientMain.mc
+import com.mojang.blaze3d.systems.RenderSystem
+import com.nekiplay.neoscripts.ClientMain
+import net.minecraft.client.renderer.texture.AbstractTexture
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.Identifier
 import org.luaj.vm2.LuaUserdata
@@ -10,37 +12,69 @@ import org.luaj.vm2.LuaValue
 import org.luaj.vm2.lib.OneArgFunction
 import org.luaj.vm2.lib.ZeroArgFunction
 import java.io.File
-import java.io.FileInputStream
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.function.Supplier
 
+internal fun AbstractTexture.imguiId(): Long =
+    TextureBindings.INSTANCE.textureId(textureView, sampler)
 
-class ImGuiTexture(val texture: AtomicInteger) : LuaUserdata(AtomicInteger(0)) {
-    private var _identifier: Identifier? = null
+internal data class RegisteredImage(val identifier: Identifier, val id: Long)
 
-    override fun get(key: LuaValue): LuaValue {
-        return when (val field = key.tojstring()) {
-            "loadImage" -> LoadImage()
-            "release" -> Release()
-            "getId" -> GetID()
-            else -> super.get(key)
-        } as LuaValue
+// Takes ownership of the pixels, including on failed uploads.
+internal fun registerImage(pixels: NativeImage): RegisteredImage {
+    val name = "imgui_${imageCounter.incrementAndGet()}"
+    val identifier = Identifier.fromNamespaceAndPath("neoscripts", name)
+    val texture = try {
+        DynamicTexture(Supplier { name }, pixels)
+    } catch (e: Exception) {
+        pixels.close()
+        throw e
+    }
+    try {
+        val id = texture.imguiId()
+        check(id > 0) { "Image has no usable texture" }
+        ClientMain.mc.textureManager.register(identifier, texture)
+        return RegisteredImage(identifier, id)
+    } catch (e: Exception) {
+        texture.close()
+        throw e
+    }
+}
+
+private val imageCounter = AtomicLong()
+
+class ImGuiTexture(
+    private val loaded: MutableSet<ImGuiTexture>,
+    private val id: AtomicLong = AtomicLong()
+) : LuaUserdata(id) {
+    private var identifier: Identifier? = null
+
+    override fun get(key: LuaValue): LuaValue = when (key.tojstring()) {
+        "loadImage" -> LoadImage()
+        "release" -> Release()
+        "getId" -> GetID()
+        else -> super.get(key)
     }
 
-    private inner class GetID : OneArgFunction() {
-        override fun call(path: LuaValue): LuaValue {
-            return valueOf(texture.get())
-        }
+    private inner class GetID : ZeroArgFunction() {
+        override fun call(): LuaValue = valueOf(id.get().toDouble())
     }
 
     private inner class LoadImage : OneArgFunction() {
         override fun call(path: LuaValue): LuaValue {
-            if (path.isstring()) {
-                val textureId = loadTexture(path.tojstring())
-                texture.set(textureId)
-                return TRUE
+            if (!path.isstring() || !RenderSystem.isOnRenderThread()) return FALSE
+            val file = File(path.tojstring())
+            return try {
+                val image = registerImage(NativeImage.read(ScriptAssets.image(file)))
+                releaseTexture()
+                identifier = image.identifier
+                id.set(image.id)
+                loaded.add(this@ImGuiTexture)
+                TRUE
+            } catch (e: Exception) {
+                println("Failed to load image $file: ${e.message}")
+                FALSE
             }
-            return FALSE
         }
     }
 
@@ -51,63 +85,13 @@ class ImGuiTexture(val texture: AtomicInteger) : LuaUserdata(AtomicInteger(0)) {
         }
     }
 
-    private fun loadTexture(path: String): Int {
-        try {
-            // Release any previously loaded texture
-            releaseTexture()
-
-            val file = File(path)
-            if (!file.exists() || !file.isFile) {
-                println("File does not exist or is not a file: $path")
-                return 0
-            }
-
-            if (!file.canRead()) {
-                println("Cannot read file: $path")
-                return 0
-            }
-
-            FileInputStream(file).use { inputStream ->
-                val nativeImage = NativeImage.read(inputStream)
-
-                // Generate unique identifier
-                val textureName = "texture_${file.nameWithoutExtension}_${System.currentTimeMillis()}"
-                _identifier = Identifier.fromNamespaceAndPath("neoscripts", textureName)
-                val indf = _identifier
-                if (indf != null) {
-                    // Create texture
-                    val texture = DynamicTexture(Supplier { textureName }, nativeImage)
-
-                    // Register texture
-                    mc.textureManager.register(indf, texture)
-
-                    val texture2 = mc.textureManager.getTexture(indf).getTextureView() as GlTextureView
-                    return texture2.texture().glId()
-                }
-                return 0
-            }
-        } catch (e: Exception) {
-            println("Failed to load texture from $path: ${e.message}")
-            e.printStackTrace()
-            return 0
-        }
+    fun releaseTexture() {
+        val previous = identifier ?: return
+        identifier = null
+        id.set(0)
+        loaded.remove(this)
+        ClientMain.mc.execute { ClientMain.mc.textureManager.release(previous) }
     }
 
-    private fun releaseTexture() {
-        try {
-            _identifier?.let { identifier ->
-                if (mc.textureManager.getTexture(identifier) != null) {
-                    mc.textureManager.release(identifier)
-                }
-            }
-            _identifier = null
-            texture.set(0)
-        } catch (e: Exception) {
-            println("Error releasing texture: ${e.message}")
-        }
-    }
-
-    override fun typename(): String {
-        return "imgui_image"
-    }
+    override fun typename(): String = "imgui_image"
 }

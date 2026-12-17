@@ -1579,11 +1579,15 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             imguiRenderCallbacks.toTypedArray()
         }
 
+        val guard = imguiLib?.guard ?: return false
         for (callback in callbacks) {
             try {
-                callback.call()
+                guard.callback(init = false) { callback.call() }
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in imgui callback in ${scriptName}: ${e.message}")
+                synchronized(callbacksLock) { imguiRenderCallbacks.remove(callback) }
+                val message = "$scriptName: disabled ImGui callback: ${e.message}"
+                ClientMain.LOGGER?.error(message, e)
+                ClientMain.mc.player?.sendSystemMessage(Component.literal(ClientMain.PREFIX + "§c" + message.take(500)))
             }
         }
         return true
@@ -1791,6 +1795,9 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             return systemModule
         }
 
+        if (loadingStack.contains(moduleName)) {
+            throw LuaError("Circular require: " + (loadingStack.toList() + moduleName).joinToString(" -> "))
+        }
         val moduleFile = manager.findModuleFile(moduleName)
             ?: throw LuaError("module '$moduleName' not found")
 
@@ -1907,12 +1914,9 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             imguiInitCallbacks.toTypedArray()
         }
 
+        val guard = imguiLib?.guard ?: return
         for (callback in callbacks) {
-            try {
-                callback.call()
-            } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in imgui init callback in ${scriptName}: ${e.message}")
-            }
+            guard.callback(init = true) { callback.call() }
         }
     }
 

@@ -36,6 +36,8 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.Mob
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.LightLayer
@@ -160,6 +162,7 @@ class WorldObject : LuaValue() {
             put(LuaValue.valueOf("isBlockLoaded"), IsBlockLoadedFunction())
             put(LuaValue.valueOf("getEntities"), GetEntitiesFunction())
             put(LuaValue.valueOf("getLivingEntities"), GetLivingEntitiesFunction())
+            put(LuaValue.valueOf("getNearestPlayerOrMob"), NearestPlayerOrMob())
             put(LuaValue.valueOf("getArmorStandEntities"), GetArmorStandEntitiesFunction())
             put(LuaValue.valueOf("getEntitiesInBox"), GetEntitiesInBoxFunction())
             put(LuaValue.valueOf("getArmorStandEntitiesInBox"), GetArmorStandEntitiesInBoxFunction())
@@ -790,6 +793,25 @@ class WorldObject : LuaValue() {
             }
 
             return entitiesTable
+        }
+    }
+
+    private class NearestPlayerOrMob : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val self = mc.player ?: return NIL
+            val level = mc.level ?: return NIL
+            var nearest: Entity? = null
+            var best = Double.POSITIVE_INFINITY
+            for (entity in level.entitiesForRendering()) {
+                if (entity !is Player && entity !is Mob) continue
+                if (entity === self || entity.uuid == self.uuid || !entity.isAlive || entity.isRemoved) continue
+                val distance = self.distanceToSqr(entity)
+                if (distance < best) {
+                    nearest = entity
+                    best = distance
+                }
+            }
+            return varargsOf(LuaEntity(nearest ?: return NIL), valueOf(kotlin.math.sqrt(best)))
         }
     }
 

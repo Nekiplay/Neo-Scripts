@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.misc
 
+import cn.enaium.fabric.imgui.DefaultImGui
 import cn.enaium.fabric.imgui.blaze3d.ImGuiImplBlaze3D
 import cn.enaium.fabric.imgui.mixin.GlDeviceMixin
 import cn.enaium.fabric.imgui.mixin.GpuDeviceMixin
@@ -12,16 +13,18 @@ import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImDrawCommandQueue
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImGuiFont
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImGuiTexture
-import imgui.ImFont
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImGuiGuard
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ScriptAssets
+import org.luaj.vm2.LuaError
 import imgui.ImFontConfig
 import imgui.ImFontGlyphRangesBuilder
 import imgui.ImGui
+import imgui.internal.ImGuiContext
 import imgui.flag.*
 import imgui.gl3.ImGuiImplGl3
 import imgui.glfw.ImGuiImplGlfw
 import imgui.type.*
 import net.minecraft.client.Minecraft
-import net.minecraft.client.PreferredGraphicsApi
 import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
@@ -32,7 +35,7 @@ import org.lwjgl.opengl.GL11C
 import org.lwjgl.opengl.GL30
 import org.lwjgl.opengl.GL30C
 import java.util.Optional
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.function.Supplier
 
 
@@ -49,6 +52,9 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
     override fun type(): Int {
         return TUSERDATA
     }
+
+    internal val guard = ImGuiGuard()
+    private val fonts = mutableListOf<ImGuiFont>()
 
     val constants = LuaTable()
     val dl = LuaTable()
@@ -181,7 +187,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         constants.set("TreeNodeFlags_None", ImGuiTreeNodeFlags.None.toInt())
         constants.set("TreeNodeFlags_Selected", ImGuiTreeNodeFlags.Selected.toInt())
         constants.set("TreeNodeFlags_Framed", ImGuiTreeNodeFlags.Framed.toInt())
-        constants.set("TreeNodeFlags_AllowItemOverlap", ImGuiTreeNodeFlags.AllowItemOverlap.toInt())
+        constants.set("TreeNodeFlags_AllowItemOverlap", ImGuiTreeNodeFlags.AllowOverlap.toInt())
         constants.set("TreeNodeFlags_NoTreePushOnOpen", ImGuiTreeNodeFlags.NoTreePushOnOpen.toInt())
         constants.set("TreeNodeFlags_NoAutoOpenOnLog", ImGuiTreeNodeFlags.NoAutoOpenOnLog.toInt())
         constants.set("TreeNodeFlags_DefaultOpen", ImGuiTreeNodeFlags.DefaultOpen.toInt())
@@ -197,7 +203,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         constants.set("SelectableFlags_SpanAllColumns", ImGuiSelectableFlags.SpanAllColumns.toInt())
         constants.set("SelectableFlags_AllowDoubleClick", ImGuiSelectableFlags.AllowDoubleClick.toInt())
         constants.set("SelectableFlags_Disabled", ImGuiSelectableFlags.Disabled.toInt())
-        constants.set("SelectableFlags_AllowItemOverlap", ImGuiSelectableFlags.AllowItemOverlap.toInt())
+        constants.set("SelectableFlags_AllowItemOverlap", ImGuiSelectableFlags.AllowOverlap.toInt())
 
         // Флаги Slider
         constants.set("SliderFlags_None", ImGuiSliderFlags.None.toInt())
@@ -327,6 +333,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         dl.set("popClipRect", DLPopClipRectFunction())
         dl.set("pushTextureID", DLPushTextureIDFunction())
         dl.set("popTextureID", DLPopTextureIDFunction())
+        for (key in dl.keys()) dl.set(key, guard.wrap(key.tojstring(), dl.get(key)))
     }
 
     override fun get(key: LuaValue): LuaValue {
@@ -501,38 +508,65 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             LuaValue.valueOf("constants") to constants,
             LuaValue.valueOf("dl") to dl,
             LuaValue.valueOf("DL") to dl
-        )
+        ).mapValues { (key, fn) -> guard.wrap(key.tojstring(), fn) }
     }
 
-    var windowHandle: Long = -1
+    private var context: ImGuiContext? = null
+    private var glfwReady = false
 
+    companion object {
+        private val activeContexts = mutableListOf<ImGuiContext>()
+        private var gameContext: ImGuiContext? = null
+    }
 
     fun onGlfwInit() {
-        if (windowHandle == -1L) {
-            ImGui.createContext()
+        if (context != null) return
+        check(RenderSystem.isOnRenderThread()) { "Load ImGui scripts on the render thread" }
+        val previous = ImGui.getCurrentContext()
+        val created = ImGui.createContext()
+        ImGui.setCurrentContext(created)
+        try {
             val io = ImGui.getIO()
+            io.setConfigErrorRecovery(true)
+            io.setConfigErrorRecoveryEnableDebugLog(true)
+            io.setConfigErrorRecoveryEnableAssert(false)
             io.iniFilename = null
             io.configFlags = ImGuiConfigFlags.NavEnableKeyboard
             io.addConfigFlags(ImGuiConfigFlags.DockingEnable)
             io.backendFlags = ImGuiBackendFlags.HasMouseCursors
-            windowHandle = ClientMain.mc.window.handle()
 
             script.onImGuiInitEvent()
-            imGuiImplGlfw.init(windowHandle, true);
-            if (Minecraft.getInstance().options.preferredGraphicsBackend().get() != PreferredGraphicsApi.VULKAN) {
+            // Fabric GUI ImGui already installed callbacks for this window. Chaining
+            // another set on each reload would leave callbacks into unloaded scripts.
+            check(imGuiImplGlfw.init(ClientMain.mc.window.handle(), !previous.isValidPtr))
+            glfwReady = true
+            if (!DefaultImGui.usesVulkan()) {
                 imGuiImplGl3 = ImGuiImplGl3()
                 imGuiImplGl3?.init()
             } else {
                 imGuiImplBlaze3D = ImGuiImplBlaze3D()
             }
+            if (activeContexts.isEmpty()) gameContext = previous
+            activeContexts.add(created)
+            context = created
+        } catch (failure: Throwable) {
+            try {
+                disposeContext(created)
+            } finally {
+                ImGui.setCurrentContext(previous)
+            }
+            throw failure
         }
     }
 
     fun onFrameRender() {
-        if (windowHandle != -1L) {
+        val current = context ?: return
+        val previous = ImGui.getCurrentContext()
+        ImGui.setCurrentContext(current)
+        try {
             val framebuffer = Minecraft.getInstance().gameRenderer.mainRenderTarget()
             if (framebuffer != null) {
-                if (Minecraft.getInstance().options.preferredGraphicsBackend().get() != PreferredGraphicsApi.VULKAN) {
+                if (imGuiImplGl3 != null) {
                     // OpenGL path: bind FBO, render ImGui, unbind FBO
                     val backend = (RenderSystem.getDevice() as GpuDeviceMixin).backend
                     val directStateAccess = (backend as GlDeviceMixin).directStateAccess
@@ -568,6 +602,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
                         ImGui.render()
 
                         val drawData = ImGui.getDrawData()
+                        if (drawData.cmdListsCount <= 0 || drawData.totalVtxCount <= 0) return
                         val device = RenderSystem.getDevice()
                         val encoder = device.createCommandEncoder()
 
@@ -593,15 +628,40 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
                     GLFW.glfwMakeContextCurrent(pointer)
                 }
             }
+        } finally {
+            ImGui.setCurrentContext(previous)
+        }
+    }
+
+    private val images = mutableSetOf<ImGuiTexture>()
+
+    private fun disposeContext(current: ImGuiContext) {
+        try {
+            imGuiImplGl3?.shutdown()
+            imGuiImplBlaze3D?.dispose()
+            if (glfwReady) imGuiImplGlfw.shutdown()
+        } finally {
+            fonts.clear()
+            ImGui.destroyContext(current)
         }
     }
 
     fun cleanup() {
-        if (windowHandle != -1L) {
-            ImGui.getIO().fonts.clear()
+        images.toList().forEach { it.releaseTexture() }
+        val current = context ?: return
+        context = null
+        ClientMain.mc.execute {
+            val previous = ImGui.getCurrentContext()
+            activeContexts.remove(current)
+            val restore = if (previous.ptr == current.ptr) activeContexts.lastOrNull() ?: gameContext else previous
+            ImGui.setCurrentContext(current)
+            try {
+                disposeContext(current)
+            } finally {
+                if (restore != null) ImGui.setCurrentContext(restore)
+            }
         }
     }
-
 
     override fun call(modname: LuaValue, env: LuaValue): LuaValue {
         return this
@@ -623,26 +683,48 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         }
     }
 
+    private fun textureId(value: LuaValue): Long = when {
+        value.isnumber() -> value.tolong()
+        value is Textures.ItemTexture -> value.gpuId()
+        value is ImGuiTexture -> (value.touserdata() as AtomicLong).get()
+        else -> 0L
+    }
+
+    // A player portrait is the 8x8 face followed by its translucent hat layer.
+    private inline fun imageLayers(args: Varargs, uvStart: Int,
+                                   draw: (Float, Float, Float, Float) -> Unit) {
+        val u0 = args.optdouble(uvStart, 0.0).toFloat()
+        val v0 = args.optdouble(uvStart + 1, 0.0).toFloat()
+        val u1 = args.optdouble(uvStart + 2, 1.0).toFloat()
+        val v1 = args.optdouble(uvStart + 3, 1.0).toFloat()
+        if ((args.arg(1) as? Textures.ItemTexture)?.head == true) {
+            for (column in 1..5 step 4) {
+                draw((column + u0) / 8f, (1 + v0) / 8f, (column + u1) / 8f, (1 + v1) / 8f)
+            }
+        } else {
+            draw(u0, v0, u1, v1)
+        }
+    }
+
     private inner class RenderDLImageFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val textureID = args.optlong(1, 0)
+            val textureID = textureId(args.arg(1))
+            if (textureID <= 0) return FALSE
             val x = args.optdouble(2, 0.0).toFloat()
             val y = args.optdouble(3, 0.0).toFloat()
             val width = args.optdouble(4, 0.0).toFloat()
             val height = args.optdouble(5, 0.0).toFloat()
-            val uvMinX = args.optdouble(6, 0.0).toFloat()
-            val uvMinY = args.optdouble(7, 0.0).toFloat()
-            val uvMaxX = args.optdouble(8, 1.0).toFloat()
-            val uvMaxY = args.optdouble(9, 1.0).toFloat()
-
-            queue.renderImage(textureID, x, y, width, height, uvMinX, uvMinY, uvMaxX, uvMaxY)
+            imageLayers(args, 6) { u0, v0, u1, v1 ->
+                queue.renderImage(textureID, x, y, width, height, u0, v0, u1, v1)
+            }
             return TRUE
         }
     }
 
     private inner class RenderDLImageQuadFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val textureID = args.optlong(1, 0)
+            val textureID = textureId(args.arg(1))
+            if (textureID <= 0) return FALSE
             
             // 4 corner points (table with {x, y})
             val p1 = args.arg(2)
@@ -659,12 +741,6 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             val p4x = p4.get("x").optdouble(0.0).toFloat()
             val p4y = p4.get("y").optdouble(0.0).toFloat()
             
-            // UV coordinates (optional, default to full texture)
-            val uvMinX = args.optdouble(6, 0.0).toFloat()
-            val uvMinY = args.optdouble(7, 0.0).toFloat()
-            val uvMaxX = args.optdouble(8, 1.0).toFloat()
-            val uvMaxY = args.optdouble(9, 1.0).toFloat()
-            
             // Color (optional, default to white)
             val red = args.optint(10, 255)
             val green = args.optint(11, 255)
@@ -672,7 +748,9 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             val alpha = args.optint(13, 255)
             val color = queue.makeImGuiColor(red, green, blue, alpha)
 
-            queue.renderImageQuad(textureID, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, uvMinX, uvMinY, uvMaxX, uvMaxY, color)
+            imageLayers(args, 6) { u0, v0, u1, v1 ->
+                queue.renderImageQuad(textureID, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, u0, v0, u1, v1, color)
+            }
             return TRUE
         }
     }
@@ -898,9 +976,8 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             val fontSize = args.checkdouble(4).toFloat()
             val customRangesTable = args.arg(5) // Опциональная таблица
 
-            val mainConfig = ImFontConfig()
-            mainConfig.setMergeMode(mergeMode)
-            mainConfig.setPixelSnapH(pixelSnapH)
+            val file = ScriptAssets.font(filename, fontSize)
+            if (mergeMode && fonts.isEmpty()) throw LuaError("Load a base font before merging glyphs")
 
             val builder = ImFontGlyphRangesBuilder()
 
@@ -908,22 +985,13 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             builder.addRanges(ImGui.getIO().fonts.glyphRangesDefault)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesCyrillic)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesJapanese)
-            builder.addRanges(ImGui.getIO().fonts.glyphRangesJapanese)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesChineseFull)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesThai)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesVietnamese)
 
             // Логика выбора диапазонов
-            val rangesToUse = if (customRangesTable.istable()) {
-                // Если передана таблица, конвертируем её в ShortArray
-                val table = customRangesTable.checktable()
-                val len = table.length()
-                val result = ShortArray(len + 1) // +1 для завершающего нуля
-                for (i in 1..len) {
-                    result[i - 1] = table.get(i).toint().toShort()
-                }
-                result[len] = 0 // ImGui требует, чтобы массив заканчивался нулем
-                result
+            val rangesToUse = if (!customRangesTable.isnil()) {
+                ScriptAssets.ranges(customRangesTable)
             } else {
                 // Стандартные расширенные диапазоны (если таблица не передана)
                 shortArrayOf(
@@ -943,42 +1011,40 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             builder.addRanges(rangesToUse)
             val glyphRanges = builder.buildRanges()
 
-            return ImGuiFont(
-                ImGui.getIO().fonts.addFontFromFileTTF(
-                    filename,
-                    fontSize,
-                    mainConfig,
-                    glyphRanges
-                )
-            )
+            val config = ImFontConfig()
+            try {
+                config.setMergeMode(mergeMode)
+                config.setPixelSnapH(pixelSnapH)
+                val font = ImGui.getIO().fonts.addFontFromFileTTF(file.path, fontSize, config, glyphRanges)
+                if (!font.isValidPtr) throw LuaError("ImGui could not load $file")
+                return ImGuiFont(font).also { fonts.add(it) }
+            } finally {
+                config.destroy()
+            }
         }
     }
 
     inner class createImageObject : ZeroArgFunction() {
         override fun call(): LuaValue {
-            return ImGuiTexture(AtomicInteger(0))
+            return ImGuiTexture(images)
         }
     }
 
     inner class image : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             if (args.isvalue(1) && args.isvalue(2) && args.isvalue(3)) {
-                val image = when {
-                    args.arg(1).isuserdata() && args.arg(1).touserdata() is ImGuiTexture -> (args.arg(1).touserdata() as ImGuiTexture).texture.get().toLong()
-                    args.arg(1).isuserdata() && args.arg(1).touserdata() is AtomicInteger -> (args.arg(1).touserdata() as AtomicInteger).get().toLong()
-                    args.arg(1).isnumber() -> args.arg(1).tolong()
-                    else -> null
-                }
-
-                if (image != null && image > 0) {
-                    if (args.narg() == 7) {
-                        ImGui.image(image, args.arg(2).tofloat(), args.arg(3).tofloat(), args.arg(4).tofloat(), args.arg(5).tofloat(), args.arg(6).tofloat(), args.arg(7).tofloat())
-                    }
-                    else if (args.narg() == 5) {
-                        ImGui.image(image, args.arg(2).tofloat(), args.arg(3).tofloat(), args.arg(4).tofloat(), args.arg(5).tofloat())
-                    }
-                    else {
-                        ImGui.image(image, args.arg(2).tofloat(), args.arg(3).tofloat())
+                val image = textureId(args.arg(1))
+                if (image > 0) {
+                    var overlay = false
+                    imageLayers(args, 4) { u0, v0, u1, v1 ->
+                        if (!overlay) {
+                            ImGui.image(image, args.arg(2).tofloat(), args.arg(3).tofloat(), u0, v0, u1, v1)
+                        } else if (ImGui.isItemVisible()) {
+                            ImGui.getWindowDrawList().addImage(image,
+                                ImGui.getItemRectMinX(), ImGui.getItemRectMinY(),
+                                ImGui.getItemRectMaxX(), ImGui.getItemRectMaxY(), u0, v0, u1, v1)
+                        }
+                        overlay = true
                     }
                     return TRUE
                 }
@@ -1523,22 +1589,9 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
 
     inner class pushFont : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val arg1 = args.arg(1)
-            val font = when {
-                arg1?.isuserdata() == true && arg1.touserdata() is ImGuiFont -> {
-                    (arg1.touserdata() as ImGuiFont).font
-                }
-
-                arg1?.isuserdata() == true && arg1.touserdata() is ImFont -> {
-                    arg1.touserdata() as ImFont
-                }
-                else -> null
-            }
-
-            if (font != null) {
-                ImGui.pushFont(font)
-            }
-
+            val handle = args.arg(1) as? ImGuiFont ?: throw LuaError("pushFont expects a loaded font")
+            if (fonts.none { it === handle }) throw LuaError("Font belongs to a different script or load")
+            ImGui.pushFont(handle.font, handle.font.legacySize)
             return NIL
         }
     }
