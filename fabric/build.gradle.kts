@@ -8,6 +8,15 @@ plugins {
 }
 
 repositories {
+    exclusiveContent {
+        forRepository {
+            flatDir {
+                dirs(rootProject.file(providers.gradleProperty("imguiLibsDir")
+                    .getOrElse("../fabric-mod-ImGui/standalone/build/libs")))
+            }
+        }
+        filter { includeModule("cn.enaium", "fabric-gui-imgui-neo") }
+    }
     flatDir {
         dirs("../libs")
     }
@@ -36,19 +45,11 @@ dependencies {
 
     include(implementation("io.github.classgraph:classgraph:4.8.184")!!)
 
-    // ImGUI
-    val imguiVersion = property("imgui_version") as String
+    // The patched renderer already bundles the 1.92.0 bindings and natives.
+    val imguiVersion = property("fabric_imgui_version") as String
     implementation("io.github.spair:imgui-java-binding:$imguiVersion")
     implementation("io.github.spair:imgui-java-lwjgl3:$imguiVersion")
-    implementation("io.github.spair:imgui-java-natives-windows:$imguiVersion")
-    implementation("io.github.spair:imgui-java-natives-linux:$imguiVersion")
-    implementation("io.github.spair:imgui-java-natives-macos:$imguiVersion")
-    include("io.github.spair:imgui-java-binding:$imguiVersion")
-    include("io.github.spair:imgui-java-lwjgl3:$imguiVersion")
-    include("io.github.spair:imgui-java-natives-windows:$imguiVersion")
-    include("io.github.spair:imgui-java-natives-linux:$imguiVersion")
-    include("io.github.spair:imgui-java-natives-macos:$imguiVersion")
-    include(implementation("maven.modrinth:M78HuV3L:4pDF3wVK")!!)
+    include(implementation("cn.enaium:fabric-gui-imgui-neo:26.2-1.1.1+neo.imgui.$imguiVersion")!!)
 
     // Catboost
     val catboostDep = "ai.catboost:catboost-prediction:${property("catboost_version")}"
