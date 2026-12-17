@@ -181,7 +181,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         constants.set("TreeNodeFlags_None", ImGuiTreeNodeFlags.None.toInt())
         constants.set("TreeNodeFlags_Selected", ImGuiTreeNodeFlags.Selected.toInt())
         constants.set("TreeNodeFlags_Framed", ImGuiTreeNodeFlags.Framed.toInt())
-        constants.set("TreeNodeFlags_AllowItemOverlap", ImGuiTreeNodeFlags.AllowItemOverlap.toInt())
+        constants.set("TreeNodeFlags_AllowItemOverlap", ImGuiTreeNodeFlags.AllowOverlap.toInt())
         constants.set("TreeNodeFlags_NoTreePushOnOpen", ImGuiTreeNodeFlags.NoTreePushOnOpen.toInt())
         constants.set("TreeNodeFlags_NoAutoOpenOnLog", ImGuiTreeNodeFlags.NoAutoOpenOnLog.toInt())
         constants.set("TreeNodeFlags_DefaultOpen", ImGuiTreeNodeFlags.DefaultOpen.toInt())
@@ -197,7 +197,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         constants.set("SelectableFlags_SpanAllColumns", ImGuiSelectableFlags.SpanAllColumns.toInt())
         constants.set("SelectableFlags_AllowDoubleClick", ImGuiSelectableFlags.AllowDoubleClick.toInt())
         constants.set("SelectableFlags_Disabled", ImGuiSelectableFlags.Disabled.toInt())
-        constants.set("SelectableFlags_AllowItemOverlap", ImGuiSelectableFlags.AllowItemOverlap.toInt())
+        constants.set("SelectableFlags_AllowItemOverlap", ImGuiSelectableFlags.AllowOverlap.toInt())
 
         // Флаги Slider
         constants.set("SliderFlags_None", ImGuiSliderFlags.None.toInt())
@@ -1536,7 +1536,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             }
 
             if (font != null) {
-                ImGui.pushFont(font)
+                ImGui.pushFont(font, font.legacySize)
             }
 
             return NIL
