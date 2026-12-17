@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.misc
 
+import cn.enaium.fabric.imgui.DefaultImGui
 import cn.enaium.fabric.imgui.blaze3d.ImGuiImplBlaze3D
 import cn.enaium.fabric.imgui.mixin.GlDeviceMixin
 import cn.enaium.fabric.imgui.mixin.GpuDeviceMixin
@@ -21,7 +22,6 @@ import imgui.gl3.ImGuiImplGl3
 import imgui.glfw.ImGuiImplGlfw
 import imgui.type.*
 import net.minecraft.client.Minecraft
-import net.minecraft.client.PreferredGraphicsApi
 import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
@@ -519,7 +519,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
 
             script.onImGuiInitEvent()
             imGuiImplGlfw.init(windowHandle, true);
-            if (Minecraft.getInstance().options.preferredGraphicsBackend().get() != PreferredGraphicsApi.VULKAN) {
+            if (!DefaultImGui.usesVulkan()) {
                 imGuiImplGl3 = ImGuiImplGl3()
                 imGuiImplGl3?.init()
             } else {
@@ -532,7 +532,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         if (windowHandle != -1L) {
             val framebuffer = Minecraft.getInstance().gameRenderer.mainRenderTarget()
             if (framebuffer != null) {
-                if (Minecraft.getInstance().options.preferredGraphicsBackend().get() != PreferredGraphicsApi.VULKAN) {
+                if (imGuiImplGl3 != null) {
                     // OpenGL path: bind FBO, render ImGui, unbind FBO
                     val backend = (RenderSystem.getDevice() as GpuDeviceMixin).backend
                     val directStateAccess = (backend as GlDeviceMixin).directStateAccess
