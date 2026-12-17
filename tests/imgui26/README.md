@@ -70,3 +70,14 @@ Update both the mod and the script. The equipment row uses the native HUD callba
 The six slots use the original stacks from the client every frame, including their components. This gives active packs the same model selection path used for GUI items. The HUD does not reconstruct items from IDs or cache a single atlas sprite. Inventory icons can differ from worn armor or first-person models. Only equipment sent to the client can be shown.
 
 In a world with the server pack loaded, compare the six slots against known equipment. Check a custom head, a pack-specific item, both hands, a stack count, and an item swap. Reload the pack and change the GUI scale. Confirm the icons stay aligned and empty slots clear. The Lua tests check argument forwarding and layout with simulated stacks. They do not measure actual GPU output.
+
+## Script validation on 26.2
+
+Use the validation build before running `validation.lua`. Older builds can abort on deliberately invalid calls. Copy it into `config/neoscripts/scripts`, run `/lua check validation.lua`, then `/lua load validation.lua`. Look for **PASS 10/10** with both OpenGL and Vulkan. Reload the nearest HUD alongside it to check coexistence and input.
+
+- `/lua check` compiles the selected file without executing it. Modules, file paths and computed arguments are checked as Lua reaches them. Loading automatically compiles the entry file before unloading the previous instance. A syntax error preserves the running instance. An error after execution starts cleans up the replacement but cannot restore the old instance or undo arbitrary Lua side effects.
+- Create fonts in `registerImGuiInitEvent`. Use readable TrueType/OpenType files up to 32 MiB, sizes 1–256 px and paired glyph endpoints from 1 to 65535 with an optional trailing zero. Load a base font before merging. Local images allow up to 32 MiB, 16384 pixels per side and 16777216 pixels total. Check the boolean from `loadImage`. A failed replacement retains the previous image.
+- Draw inside `registerImGuiRenderEvent`. Close windows and pop stacks in reverse order within each callback. Always pair `begin` with `endBegin` and `beginChild` with `endChild`, even when they return false. Close conditional scopes like tables only when opened. Neo-Scripts owns frame start and submission. An uncaught render error disables that callback and reports it in chat and logs.
+- These checks target common script errors. They cannot guarantee safety against arbitrary Lua, native library failures, infinite loops or resource exhaustion.
+
+For the headless regression test, run Java 25 from the repository root with the compiled Fabric classes, Kotlin stdlib, LuaJ and the ImGui binding and platform natives on the classpath. Pass a valid font and PNG as arguments to `tests/imgui26/ValidationTest.java`. It exercises the loader, asset checks, native window recovery and the Lua smoke test using a minimal host.
