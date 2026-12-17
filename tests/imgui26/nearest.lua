@@ -7,13 +7,14 @@ local dl = imgui.dl
 local slots = {"head", "chest", "legs", "feet", "mainHand", "offHand"}
 local labels = {"Head", "Chest", "Legs", "Feet", "Main", "Off"}
 local target, range, body, face, cape, wings
-local gear, effects = {}, {}
+local effects = {}
+local layout
 local dirty = true
 
 local function reset()
     textures.clear()
     target, body, face, cape, wings = nil, nil, nil, nil, nil
-    gear, effects = {}, {}
+    effects = {}
 end
 
 registerClientTick(function()
@@ -33,21 +34,6 @@ local function update()
         end
     end
     target, range = nextTarget, distance
-
-    local previous = gear
-    gear = {}
-    local used = {}
-    for i, key in ipairs(slots) do
-        local stack = target[key]
-        if stack then
-            local icon = textures.item(stack)
-            gear[i] = {icon = icon, count = stack.count}
-            if icon then used[icon] = true end
-        end
-    end
-    for _, item in pairs(previous) do
-        if item.icon and not used[item.icon] then item.icon.release() end
-    end
 
     effects = {}
     for _, effect in ipairs(target.activeEffects) do
@@ -76,7 +62,10 @@ local function picture(handle, x, y, size)
     return dl.renderImage(handle, x + (size-w)/2, y + (size-h)/2, w, h)
 end
 
-registerImGuiRenderEvent(function()
+-- Minecraft resolves the actual item models while extracting the HUD.
+-- ImGui draws the text and skin previews later, without covering the slots.
+register2DRenderer(function(ctx)
+    layout = nil
     if not player.entity then
         if target then reset() end
         dirty = true
@@ -86,13 +75,11 @@ registerImGuiRenderEvent(function()
         update()
         dirty = false
     end
-    local sw, sh = imgui.getDisplaySize()
+    if not target then return end
+    local window = ctx.getWindowScale()
+    local sw, sh = window.screenWidth, window.screenHeight
     if sw < 180 or sh < 100 then return end
-    if not target then
-        panel(sw/2-82, 10, 164, 28, 16, 25, 38)
-        label(sw/2-71, 17, "No other player or mob")
-        return
-    end
+    local sx, sy = window.width/sw, window.height/sh
 
     local previews = {}
     if face then previews[#previews+1] = {"Face", face} end
@@ -107,7 +94,39 @@ registerImGuiRenderEvent(function()
     local left = compact and x+10 or x+10 + #previews*(size+6)
     local top = compact and y+size+32 or y+10
     local span = x+width-10-left
-    panel(x, y, width, top-y+126, 14, 22, 34, 226)
+    local step = (span+4)/6
+    local function background(px, py, w, h, r, g, b, alpha)
+        local x1, y1 = math.floor(px*sx), math.floor(py*sy)
+        ctx.renderRect(x1, y1, math.ceil((px+w)*sx)-x1, math.ceil((py+h)*sy)-y1, r, g, b, alpha)
+    end
+    background(x, y, width, top-y+126, 14, 22, 34, 226)
+    local side = math.min((step-6)*sx, 32*sy)
+    for i, key in ipairs(slots) do
+        local px = left + (i-1)*step
+        background(px, top+48, step-4, 36, 31, 45, 62, 245)
+        local stack = target[key]
+        if stack then
+            local ix = (px+(step-4)/2)*sx-side/2
+            local iy = (top+66)*sy-side/2
+            ctx.renderItemStack(ix, iy, stack, side/16, target, true)
+        end
+    end
+    layout = {previews=previews, x=x, y=y, size=size, left=left, top=top, span=span, step=step}
+end)
+
+registerImGuiRenderEvent(function()
+    if not player.entity then return end
+    if not target then
+        local sw = imgui.getDisplaySize()
+        panel(sw/2-82, 10, 164, 28, 16, 25, 38)
+        label(sw/2-71, 17, "No other player or mob")
+        return
+    end
+    local hud = layout
+    layout = nil
+    if not hud then return end
+    local previews, x, y, size = hud.previews, hud.x, hud.y, hud.size
+    local left, top, span, step = hud.left, hud.top, hud.span, hud.step
 
     for i, preview in ipairs(previews) do
         local px = x+10+(i-1)*(size+6)
@@ -136,16 +155,8 @@ registerImGuiRenderEvent(function()
         if picture(icon, ex, top+27, 16) then ex = ex-18 end
     end
 
-    local step = (span+4)/6
     for i = 1, 6 do
         local px = left + (i-1)*step
-        local side = math.min(step-4, 36)
-        panel(px, top+48, step-4, 36, 31, 45, 62)
-        local item = gear[i]
-        if item then
-            picture(item.icon, px+(step-4-side)/2, top+48+(36-side)/2, side)
-            if item.count > 1 then dl.renderText(px+1, top+69, tostring(item.count)) end
-        end
         label(px, top+86, step < 39 and labels[i]:sub(1, 1) or labels[i])
     end
     dl.pushClipRect(left, top+102, left+span, top+120, true)

@@ -62,3 +62,11 @@ The top panel shows the entity name, range, health, coordinates, armor, hands an
 - `isReady()`, `getState()`, `getId()`, `getWidth()` and `getHeight()` report the current handle. The states are `pending`, `ready` and `released`. An absent cape can stay pending. Minecraft may supply a default skin while downloading the custom one. Calling `release()` on a borrowed handle leaves Minecraft's texture intact.
 
 Run `lua tests/imgui26/nearest_test.lua` from the checkout for simulated callback checks. For an in-game check, approach another player and then a mob, reload resource packs with F3+T, and leave the world. Check the target changes, skin refresh and overlay removal on both graphics backends.
+
+### Equipment and server resource packs
+
+Update both the mod and the script. The equipment row uses the native HUD callback and calls `ctx.renderItemStack(x, y, stack, scale, owner, decorations)`. The first four arguments remain compatible with existing scripts. Passing the owner selects Minecraft's holder-aware GUI item renderer. Set the last argument to true for counts and durability bars. The coordinates and scale are in GUI units. `ctx.getWindowScale()` includes the logical screen width and height for alignment with ImGui.
+
+The six slots use the original stacks from the client every frame, including their components. This gives active packs the same model selection path used for GUI items. The HUD does not reconstruct items from IDs or cache a single atlas sprite. Inventory icons can differ from worn armor or first-person models. Only equipment sent to the client can be shown.
+
+In a world with the server pack loaded, compare the six slots against known equipment. Check a custom head, a pack-specific item, both hands, a stack count, and an item swap. Reload the pack and change the GUI scale. Confirm the icons stay aligned and empty slots clear. The Lua tests check argument forwarding and layout with simulated stacks. They do not measure actual GPU output.
