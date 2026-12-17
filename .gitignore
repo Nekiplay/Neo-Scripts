@@ -22,3 +22,6 @@ eclipse
 run
 /.kotlin
 *.log
+
+# test suite
+tests/*
