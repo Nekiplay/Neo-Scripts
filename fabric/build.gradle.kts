@@ -49,7 +49,7 @@ dependencies {
     val imguiVersion = property("fabric_imgui_version") as String
     implementation("io.github.spair:imgui-java-binding:$imguiVersion")
     implementation("io.github.spair:imgui-java-lwjgl3:$imguiVersion")
-    include(implementation("cn.enaium:fabric-gui-imgui-neo:26.2-1.1.1+neo.imgui.$imguiVersion")!!)
+    include(implementation("cn.enaium:fabric-gui-imgui-neo:26.2.2+neo.imgui.$imguiVersion")!!)
 
     // Catboost
     val catboostDep = "ai.catboost:catboost-prediction:${property("catboost_version")}"
