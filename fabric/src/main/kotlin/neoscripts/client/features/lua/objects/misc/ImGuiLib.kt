@@ -514,9 +514,9 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
     private var context: ImGuiContext? = null
     private var glfwReady = false
 
-    private companion object {
-        val activeContexts = mutableListOf<ImGuiContext>()
-        var gameContext: ImGuiContext? = null
+    companion object {
+        private val activeContexts = mutableListOf<ImGuiContext>()
+        private var gameContext: ImGuiContext? = null
     }
 
     fun onGlfwInit() {
