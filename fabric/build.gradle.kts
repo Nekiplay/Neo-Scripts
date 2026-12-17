@@ -12,7 +12,7 @@ repositories {
         forRepository {
             flatDir {
                 dirs(rootProject.file(providers.gradleProperty("imguiLibsDir")
-                    .getOrElse("../fabric-mod-ImGui/standalone/build/libs")))
+                    .getOrElse("../Neo-Scripts/libs")))
             }
         }
         filter { includeModule("cn.enaium", "fabric-gui-imgui-neo") }
