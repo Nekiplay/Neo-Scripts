@@ -32,7 +32,7 @@ import org.lwjgl.opengl.GL11C
 import org.lwjgl.opengl.GL30
 import org.lwjgl.opengl.GL30C
 import java.util.Optional
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.function.Supplier
 
 
@@ -596,7 +596,10 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         }
     }
 
+    private val images = mutableSetOf<ImGuiTexture>()
+
     fun cleanup() {
+        images.toList().forEach { it.releaseTexture() }
         if (windowHandle != -1L) {
             ImGui.getIO().fonts.clear()
         }
@@ -623,9 +626,17 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         }
     }
 
+    private fun textureId(value: LuaValue): Long = when {
+        value.isnumber() -> value.tolong()
+        value is Textures.ItemTexture -> value.gpuId()
+        value is ImGuiTexture -> (value.touserdata() as AtomicLong).get()
+        else -> 0L
+    }
+
     private inner class RenderDLImageFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val textureID = args.optlong(1, 0)
+            val textureID = textureId(args.arg(1))
+            if (textureID <= 0) return FALSE
             val x = args.optdouble(2, 0.0).toFloat()
             val y = args.optdouble(3, 0.0).toFloat()
             val width = args.optdouble(4, 0.0).toFloat()
@@ -642,7 +653,8 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
 
     private inner class RenderDLImageQuadFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val textureID = args.optlong(1, 0)
+            val textureID = textureId(args.arg(1))
+            if (textureID <= 0) return FALSE
             
             // 4 corner points (table with {x, y})
             val p1 = args.arg(2)
@@ -956,21 +968,15 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
 
     inner class createImageObject : ZeroArgFunction() {
         override fun call(): LuaValue {
-            return ImGuiTexture(AtomicInteger(0))
+            return ImGuiTexture(images)
         }
     }
 
     inner class image : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             if (args.isvalue(1) && args.isvalue(2) && args.isvalue(3)) {
-                val image = when {
-                    args.arg(1).isuserdata() && args.arg(1).touserdata() is ImGuiTexture -> (args.arg(1).touserdata() as ImGuiTexture).texture.get().toLong()
-                    args.arg(1).isuserdata() && args.arg(1).touserdata() is AtomicInteger -> (args.arg(1).touserdata() as AtomicInteger).get().toLong()
-                    args.arg(1).isnumber() -> args.arg(1).tolong()
-                    else -> null
-                }
-
-                if (image != null && image > 0) {
+                val image = textureId(args.arg(1))
+                if (image > 0) {
                     if (args.narg() == 7) {
                         ImGui.image(image, args.arg(2).tofloat(), args.arg(3).tofloat(), args.arg(4).tofloat(), args.arg(5).tofloat(), args.arg(6).tofloat(), args.arg(7).tofloat())
                     }

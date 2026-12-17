@@ -1,6 +1,7 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.misc
 
-import com.mojang.blaze3d.opengl.GlTextureView
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.imguiId
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.registerImage
 import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaBlockState
@@ -16,7 +17,6 @@ import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.client.renderer.entity.LivingEntityRenderer
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState
 import net.minecraft.client.renderer.item.ItemStackRenderState
-import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.client.renderer.texture.TextureAtlasSprite
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
@@ -32,9 +32,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import java.util.function.Supplier
 
 class Textures(private val script: LuaClientScript? = null) : LuaValue() {
 
@@ -118,7 +116,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         private val owner: Textures,
         private val cacheKey: String?,
         private val owns: Boolean = true
-    ) : LuaUserdata(AtomicInteger(0)) {
+    ) : LuaUserdata(AtomicLong()) {
 
         internal var identifier: Identifier? = null
 
@@ -135,7 +133,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         }
 
         private inner class GetId : ZeroArgFunction() {
-            override fun call(): LuaValue = valueOf(gpuId())
+            override fun call(): LuaValue = valueOf(gpuId().toDouble())
         }
 
         private inner class IsReady : ZeroArgFunction() {
@@ -149,20 +147,18 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             }
         }
 
-        fun gpuId(): Int {
-            val current = (m_instance as AtomicInteger).get()
-            if (current != 0 || owns || released) return current
-
-            // Non-owning handle: texture may appear later (e.g. skin still downloading).
-            val id = identifier ?: return 0
-            return try {
-                val view = Minecraft.getInstance().textureManager.getTexture(id)?.getTextureView() as? GlTextureView
-                val glId = view?.texture()?.glId() ?: 0
-                if (glId != 0) (m_instance as AtomicInteger).set(glId)
-                glId
+        fun gpuId(): Long {
+            val current = m_instance as AtomicLong
+            if (released || owns) return current.get()
+            // Borrowed skins can change when a download or resource reload completes.
+            val id = identifier ?: return 0L
+            val result = try {
+                Minecraft.getInstance().textureManager.getTexture(id).imguiId()
             } catch (e: Exception) {
-                0
+                0L
             }
+            current.set(result)
+            return result
         }
 
         fun releaseTexture() {
@@ -177,7 +173,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             } finally {
                 released = true
                 identifier = null
-                (m_instance as AtomicInteger).set(0)
+                (m_instance as AtomicLong).set(0)
                 cacheKey?.let { owner.cache.remove(it, this) }
             }
         }
@@ -204,7 +200,8 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
     }
 
     /** Releases every GPU texture owned by this script instance. Called automatically on script unload. */
-    fun cleanup() {        Pipeline.removeJobsOf(this)
+    fun cleanup() {
+        Pipeline.removeJobsOf(this)
         for (handle in cache.values.toList()) {
             handle.releaseTexture()
         }
@@ -216,7 +213,6 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
 
     companion object Pipeline {
         private val instances = CopyOnWriteArrayList<Textures>()
-        private val textureCounter = AtomicLong()
         private val pendingJobs = ConcurrentLinkedQueue<CaptureJob>()
 
         @Volatile
@@ -370,18 +366,11 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
                     image.close()
                     return
                 }
-                val name = "item_texture_${textureCounter.incrementAndGet()}"
-                val identifier = Identifier.fromNamespaceAndPath("neoscripts", name)
-                val manager = Minecraft.getInstance().textureManager
-                manager.register(identifier, DynamicTexture(Supplier { name }, image))
-
-                val view = manager.getTexture(identifier)?.getTextureView() as? GlTextureView
-                val glId = view?.texture()?.glId() ?: 0
-                handle.identifier = identifier
-                (handle.m_instance as AtomicInteger).set(glId)
+                val registered = registerImage(image)
+                handle.identifier = registered.identifier
+                (handle.m_instance as AtomicLong).set(registered.id)
             } catch (e: Exception) {
                 e.printStackTrace()
-                image.close()
             }
         }
 
