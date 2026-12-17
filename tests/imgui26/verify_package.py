@@ -38,4 +38,5 @@ with ZipFile(BytesIO(data)) as inner:
     for name in mixins["client"]:
         inner.getinfo(mixins["package"].replace(".", "/") + "/" + name + ".class")
     inner.getinfo("cn/enaium/fabric/imgui/blaze3d/Scissor.class")
+    inner.getinfo("cn/enaium/fabric/imgui/TextureBindings.class")
 print("Verified renderer, mixins and ImGui 1.92.0 runtime")

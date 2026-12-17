@@ -4,12 +4,12 @@ The ImGui fork starts at Enaium's 1.1.0 Vulkan implementation (65e2b70) and incl
 
 ## Build from source
 
-Use JDK 25 with this Neo-Scripts checkout and the sibling directory `../fabric-mod-ImGui` on branch `fix/26.2-scissor` at commit `e4a89a3`. Run from Neo-Scripts. The standalone build targets only Minecraft 26.2 and uses the Neo-Scripts Gradle wrapper.
+Use JDK 25 with this Neo-Scripts checkout and the sibling directory `../fabric-mod-ImGui` on branch `fix/26.2-scissor` at commit `c538e55`. Run from Neo-Scripts. The standalone build targets only Minecraft 26.2 and uses the Neo-Scripts Gradle wrapper.
 
 ```sh
 bash gradlew -p ../fabric-mod-ImGui/standalone jar scissorTest
 bash gradlew :fabric:jar
-renderer=../fabric-mod-ImGui/standalone/build/libs/fabric-gui-imgui-neo-26.2-1.1.1+neo.imgui.1.92.0.jar
+renderer=../fabric-mod-ImGui/standalone/build/libs/fabric-gui-imgui-neo-26.2.2+neo.imgui.1.92.0.jar
 mod=build/libs_fabric/neoscripts-fabric-26.2-1.2.2.0.7.1.jar
 python3 tests/imgui26/verify_package.py "$mod" "$renderer"
 ```
@@ -36,3 +36,15 @@ Run each check on OpenGL and Vulkan. Restart Minecraft between backends and veri
 
 1. Run `/lua load clip`. Expect three green labels and a small green bar below them. A red bar indicates a fully clipped command was drawn. Resize from 1920×1080 to near 941×508, toggle fullscreen and restore. The bar should remain below the labels. Run `/lua unload clip`.
 2. Run `/lua load font`. Expect small, large and restored text with a PASS label. Unload with `/lua unload font` and load again. Check for missing glyphs, a missing window or a font error.
+
+## Transparent pictures
+
+The image test uses `alligator.png` and `angry_archeologist.png` from the local mob repository. It does not redistribute either file. Set `MOBS` to the absolute path of the directory containing both PNGs.
+
+```sh
+bash gradlew -p ../fabric-mod-ImGui/standalone imageTest --args="\"$MOBS\""
+```
+
+This checks transparency with Minecraft's image decoder, texture ID reuse, closed handle cleanup and native ImGui draw commands using stand-ins for GPU resources. Expected draw order is font, alligator, archeologist, alligator, font.
+
+For the GPU check, use the same test instance as above with the files in `config/neoscripts/item-repo/mobs/`. Copy `images.lua` to `config/neoscripts/scripts/` and run `/lua load images` on each backend. Move the ImGui window away from the top left to see the background draw list. Look for both mobs over a checkerboard, readable text below, and a window with both pictures plus an enlarged crop of the alligator's center. Press **Release and reload** several times. Both images should stay distinct and the text should remain readable. Run `/lua unload images` and load again to exercise cleanup.
