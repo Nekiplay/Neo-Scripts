@@ -13,10 +13,13 @@ import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImDrawCommandQueue
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImGuiFont
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImGuiTexture
-import imgui.ImFont
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImGuiGuard
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ScriptAssets
+import org.luaj.vm2.LuaError
 import imgui.ImFontConfig
 import imgui.ImFontGlyphRangesBuilder
 import imgui.ImGui
+import imgui.internal.ImGuiContext
 import imgui.flag.*
 import imgui.gl3.ImGuiImplGl3
 import imgui.glfw.ImGuiImplGlfw
@@ -49,6 +52,9 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
     override fun type(): Int {
         return TUSERDATA
     }
+
+    internal val guard = ImGuiGuard()
+    private val fonts = mutableListOf<ImGuiFont>()
 
     val constants = LuaTable()
     val dl = LuaTable()
@@ -327,6 +333,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         dl.set("popClipRect", DLPopClipRectFunction())
         dl.set("pushTextureID", DLPushTextureIDFunction())
         dl.set("popTextureID", DLPopTextureIDFunction())
+        for (key in dl.keys()) dl.set(key, guard.wrap(key.tojstring(), dl.get(key)))
     }
 
     override fun get(key: LuaValue): LuaValue {
@@ -501,35 +508,62 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             LuaValue.valueOf("constants") to constants,
             LuaValue.valueOf("dl") to dl,
             LuaValue.valueOf("DL") to dl
-        )
+        ).mapValues { (key, fn) -> guard.wrap(key.tojstring(), fn) }
     }
 
-    var windowHandle: Long = -1
+    private var context: ImGuiContext? = null
+    private var glfwReady = false
 
+    private companion object {
+        val activeContexts = mutableListOf<ImGuiContext>()
+        var gameContext: ImGuiContext? = null
+    }
 
     fun onGlfwInit() {
-        if (windowHandle == -1L) {
-            ImGui.createContext()
+        if (context != null) return
+        check(RenderSystem.isOnRenderThread()) { "Load ImGui scripts on the render thread" }
+        val previous = ImGui.getCurrentContext()
+        val created = ImGui.createContext()
+        ImGui.setCurrentContext(created)
+        try {
             val io = ImGui.getIO()
+            io.setConfigErrorRecovery(true)
+            io.setConfigErrorRecoveryEnableDebugLog(true)
+            io.setConfigErrorRecoveryEnableAssert(false)
             io.iniFilename = null
             io.configFlags = ImGuiConfigFlags.NavEnableKeyboard
             io.addConfigFlags(ImGuiConfigFlags.DockingEnable)
             io.backendFlags = ImGuiBackendFlags.HasMouseCursors
-            windowHandle = ClientMain.mc.window.handle()
 
             script.onImGuiInitEvent()
-            imGuiImplGlfw.init(windowHandle, true);
+            // Fabric GUI ImGui already installed callbacks for this window. Chaining
+            // another set on each reload would leave callbacks into unloaded scripts.
+            check(imGuiImplGlfw.init(ClientMain.mc.window.handle(), !previous.isValidPtr))
+            glfwReady = true
             if (!DefaultImGui.usesVulkan()) {
                 imGuiImplGl3 = ImGuiImplGl3()
                 imGuiImplGl3?.init()
             } else {
                 imGuiImplBlaze3D = ImGuiImplBlaze3D()
             }
+            if (activeContexts.isEmpty()) gameContext = previous
+            activeContexts.add(created)
+            context = created
+        } catch (failure: Throwable) {
+            try {
+                disposeContext(created)
+            } finally {
+                ImGui.setCurrentContext(previous)
+            }
+            throw failure
         }
     }
 
     fun onFrameRender() {
-        if (windowHandle != -1L) {
+        val current = context ?: return
+        val previous = ImGui.getCurrentContext()
+        ImGui.setCurrentContext(current)
+        try {
             val framebuffer = Minecraft.getInstance().gameRenderer.mainRenderTarget()
             if (framebuffer != null) {
                 if (imGuiImplGl3 != null) {
@@ -568,6 +602,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
                         ImGui.render()
 
                         val drawData = ImGui.getDrawData()
+                        if (drawData.cmdListsCount <= 0 || drawData.totalVtxCount <= 0) return
                         val device = RenderSystem.getDevice()
                         val encoder = device.createCommandEncoder()
 
@@ -593,18 +628,40 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
                     GLFW.glfwMakeContextCurrent(pointer)
                 }
             }
+        } finally {
+            ImGui.setCurrentContext(previous)
         }
     }
 
     private val images = mutableSetOf<ImGuiTexture>()
 
-    fun cleanup() {
-        images.toList().forEach { it.releaseTexture() }
-        if (windowHandle != -1L) {
-            ImGui.getIO().fonts.clear()
+    private fun disposeContext(current: ImGuiContext) {
+        try {
+            imGuiImplGl3?.shutdown()
+            imGuiImplBlaze3D?.dispose()
+            if (glfwReady) imGuiImplGlfw.shutdown()
+        } finally {
+            fonts.clear()
+            ImGui.destroyContext(current)
         }
     }
 
+    fun cleanup() {
+        images.toList().forEach { it.releaseTexture() }
+        val current = context ?: return
+        context = null
+        ClientMain.mc.execute {
+            val previous = ImGui.getCurrentContext()
+            activeContexts.remove(current)
+            val restore = if (previous.ptr == current.ptr) activeContexts.lastOrNull() ?: gameContext else previous
+            ImGui.setCurrentContext(current)
+            try {
+                disposeContext(current)
+            } finally {
+                if (restore != null) ImGui.setCurrentContext(restore)
+            }
+        }
+    }
 
     override fun call(modname: LuaValue, env: LuaValue): LuaValue {
         return this
@@ -919,9 +976,8 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             val fontSize = args.checkdouble(4).toFloat()
             val customRangesTable = args.arg(5) // Опциональная таблица
 
-            val mainConfig = ImFontConfig()
-            mainConfig.setMergeMode(mergeMode)
-            mainConfig.setPixelSnapH(pixelSnapH)
+            val file = ScriptAssets.font(filename, fontSize)
+            if (mergeMode && fonts.isEmpty()) throw LuaError("Load a base font before merging glyphs")
 
             val builder = ImFontGlyphRangesBuilder()
 
@@ -929,22 +985,13 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             builder.addRanges(ImGui.getIO().fonts.glyphRangesDefault)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesCyrillic)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesJapanese)
-            builder.addRanges(ImGui.getIO().fonts.glyphRangesJapanese)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesChineseFull)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesThai)
             builder.addRanges(ImGui.getIO().fonts.glyphRangesVietnamese)
 
             // Логика выбора диапазонов
-            val rangesToUse = if (customRangesTable.istable()) {
-                // Если передана таблица, конвертируем её в ShortArray
-                val table = customRangesTable.checktable()
-                val len = table.length()
-                val result = ShortArray(len + 1) // +1 для завершающего нуля
-                for (i in 1..len) {
-                    result[i - 1] = table.get(i).toint().toShort()
-                }
-                result[len] = 0 // ImGui требует, чтобы массив заканчивался нулем
-                result
+            val rangesToUse = if (!customRangesTable.isnil()) {
+                ScriptAssets.ranges(customRangesTable)
             } else {
                 // Стандартные расширенные диапазоны (если таблица не передана)
                 shortArrayOf(
@@ -964,14 +1011,16 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             builder.addRanges(rangesToUse)
             val glyphRanges = builder.buildRanges()
 
-            return ImGuiFont(
-                ImGui.getIO().fonts.addFontFromFileTTF(
-                    filename,
-                    fontSize,
-                    mainConfig,
-                    glyphRanges
-                )
-            )
+            val config = ImFontConfig()
+            try {
+                config.setMergeMode(mergeMode)
+                config.setPixelSnapH(pixelSnapH)
+                val font = ImGui.getIO().fonts.addFontFromFileTTF(file.path, fontSize, config, glyphRanges)
+                if (!font.isValidPtr) throw LuaError("ImGui could not load $file")
+                return ImGuiFont(font).also { fonts.add(it) }
+            } finally {
+                config.destroy()
+            }
         }
     }
 
@@ -1540,22 +1589,9 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
 
     inner class pushFont : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val arg1 = args.arg(1)
-            val font = when {
-                arg1?.isuserdata() == true && arg1.touserdata() is ImGuiFont -> {
-                    (arg1.touserdata() as ImGuiFont).font
-                }
-
-                arg1?.isuserdata() == true && arg1.touserdata() is ImFont -> {
-                    arg1.touserdata() as ImFont
-                }
-                else -> null
-            }
-
-            if (font != null) {
-                ImGui.pushFont(font, font.legacySize)
-            }
-
+            val handle = args.arg(1) as? ImGuiFont ?: throw LuaError("pushFont expects a loaded font")
+            if (fonts.none { it === handle }) throw LuaError("Font belongs to a different script or load")
+            ImGui.pushFont(handle.font, handle.font.legacySize)
             return NIL
         }
     }
