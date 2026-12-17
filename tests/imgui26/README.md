@@ -48,3 +48,17 @@ bash gradlew -p ../fabric-mod-ImGui/standalone imageTest --args="\"$MOBS\""
 This checks transparency with Minecraft's image decoder, texture ID reuse, closed handle cleanup and native ImGui draw commands using stand-ins for GPU resources. Expected draw order is font, alligator, archeologist, alligator, font.
 
 For the GPU check, use the same test instance as above with the files in `config/neoscripts/item-repo/mobs/`. Copy `images.lua` to `config/neoscripts/scripts/` and run `/lua load images` on each backend. Move the ImGui window away from the top left to see the background draw list. Look for both mobs over a checkerboard, readable text below, and a window with both pictures plus an enlarged crop of the alligator's center. Press **Release and reload** several times. Both images should stay distinct and the text should remain readable. Run `/lua unload images` and load again to exercise cleanup.
+
+## Nearest player or mob
+
+Use the new Fabric JAR and copy only `nearest.lua` into `config/neoscripts/scripts/`. Run `/lua load nearest` in a world. The overlay follows the closest living player or mob in the client's loaded entities by 3D distance, without a line-of-sight filter. It excludes the local player, armor stands and dropped items. Run `/lua unload nearest` to remove it.
+
+The top panel shows the entity name, range, health, coordinates, armor, hands and available effect icons. Players have a face with hat overlay, a flat skin sheet and any cape or elytra textures Minecraft supplies. Mobs show their renderer's base texture sheet. Some renderers use extra layers or procedural geometry. An unresolved preview displays a question mark.
+
+- `world.getNearestPlayerOrMob()` returns an entity and distance in blocks, or nil.
+- `textures.entity(entity)` resolves the current base texture. `textures.skin`, `textures.head`, `textures.cape` and `textures.elytra` accept a player entity or a name from the current server's player list. Name lookups can start before the player appears.
+- `textures.resource("minecraft:textures/mob_effect/speed.png")` follows a resource in the active packs.
+- Pass the handle itself to `imgui.image`, `imgui.dl.renderImage` or `imgui.dl.renderImageQuad`. A numeric ID alone cannot describe the face and hat UVs. Reuse handles between frames. The binding is refreshed on demand each frame, including after a texture replacement.
+- `isReady()`, `getState()`, `getId()`, `getWidth()` and `getHeight()` report the current handle. The states are `pending`, `ready` and `released`. An absent cape can stay pending. Minecraft may supply a default skin while downloading the custom one. Calling `release()` on a borrowed handle leaves Minecraft's texture intact.
+
+Run `lua tests/imgui26/nearest_test.lua` from the checkout for simulated callback checks. For an in-game check, approach another player and then a mob, reload resource packs with F3+T, and leave the world. Check the target changes, skin refresh and overlay removal on both graphics backends.
