@@ -1,10 +1,10 @@
 package com.nekiplay.neoscripts.common.features.lua
 
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImGuiGuard
 import com.nekiplay.neoscripts.client.features.lua.objects.render.TwoRenderObject
 import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
-import kotlinx.io.files.FileNotFoundException
-import net.fabricmc.loader.api.FabricLoader
+import java.io.FileNotFoundException
 import net.minecraft.server.MinecraftServer
 import org.luaj.vm2.Globals
 import org.luaj.vm2.LuaValue
@@ -16,6 +16,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class LuaManager(val configDir: File?) {
     // Script management
     val scripts = ConcurrentHashMap<String, Script>()
+    private val starting = ConcurrentHashMap.newKeySet<String>()
 
     private val baseModuleSearchPaths = arrayOf(
         "/",
@@ -71,6 +72,9 @@ class LuaManager(val configDir: File?) {
         // Precompute config paths
 
         fun loadChunk(file: File, name: String, scriptGlobals: Globals): LuaValue {
+            if (!file.isFile || !file.canRead()) {
+                throw FileNotFoundException("Cannot read script: ${file.path}")
+            }
             return if (file.extension.equals("luac", ignoreCase = true)) {
                 file.inputStream().use { stream ->
                     scriptGlobals.load(stream, name, "b", scriptGlobals)
@@ -92,35 +96,46 @@ class LuaManager(val configDir: File?) {
     }
 
     fun executeScript(file: File, script: Script): Any {
-        if (!file.exists() || !file.isFile) {
-            throw FileNotFoundException("Script file not found: ${file.path}")
-        }
-
-        val scriptName = file.nameWithoutExtension
-
+        val name = script.scriptName
+        if (script is LuaClientScript) check(!ImGuiGuard.inCallback) { "Cannot load scripts during ImGui callbacks" }
+        check(starting.add(name)) { "Recursive script load: $name" }
         try {
-            scripts[scriptName] = script
-
-            val scriptGlobals = script.scriptGlobals
-            val chunk = loadChunk(file, scriptName, scriptGlobals)
-            val result = chunk.call()
-            if (script is LuaClientScript) {
-                script.imguiLib?.onGlfwInit()
+            // Parse the exact chunk that will run before touching the previous instance.
+            val chunk = loadChunk(file, name, script.scriptGlobals)
+            unloadScript(name)
+            try {
+                val result = chunk.call()
+                if (script is LuaClientScript) script.imguiLib?.onGlfwInit()
+                scripts[name] = script
+                return result
+            } catch (failure: Throwable) {
+                try {
+                    dispose(script)
+                } catch (cleanup: Throwable) {
+                    failure.addSuppressed(cleanup)
+                }
+                throw failure
             }
-            return result
         } finally {
-
+            starting.remove(name)
         }
     }
 
+    private fun dispose(script: Script) {
+        try {
+            script.cleanup()
+        } finally {
+            if (script is LuaClientScript) TwoRenderObject.clearScriptCache(script.scriptName)
+        }
+    }
 
     fun unloadScript(scriptName: String): Boolean {
         val script = scripts[scriptName] ?: return false
-        script.cleanup()
-        // Очищаем кэш текстур для этого скрипта
-        TwoRenderObject.clearScriptCache(scriptName)
-        // Удаляем сам скрипт из списка
-        scripts.remove(scriptName)
+        if (script is LuaClientScript && ImGuiGuard.inCallback) {
+            throw IllegalStateException("Cannot unload $scriptName during an ImGui callback")
+        }
+        if (!scripts.remove(scriptName, script)) return false
+        dispose(script)
         return true
     }
 
