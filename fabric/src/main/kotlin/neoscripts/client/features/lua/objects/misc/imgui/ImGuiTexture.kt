@@ -63,11 +63,10 @@ class ImGuiTexture(
     private inner class LoadImage : OneArgFunction() {
         override fun call(path: LuaValue): LuaValue {
             if (!path.isstring() || !RenderSystem.isOnRenderThread()) return FALSE
-            releaseTexture()
             val file = File(path.tojstring())
-            if (!file.isFile || !file.canRead()) return FALSE
             return try {
-                val image = registerImage(file.inputStream().use { NativeImage.read(it) })
+                val image = registerImage(NativeImage.read(ScriptAssets.image(file)))
+                releaseTexture()
                 identifier = image.identifier
                 id.set(image.id)
                 loaded.add(this@ImGuiTexture)
