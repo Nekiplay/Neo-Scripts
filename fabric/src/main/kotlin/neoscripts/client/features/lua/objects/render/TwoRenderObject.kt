@@ -2,15 +2,13 @@ package com.nekiplay.neoscripts.client.features.lua.objects.render
 
 import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.ClientMain.mc
-import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
-import com.nekiplay.neoscripts.client.sugar.isItem
-import com.nekiplay.neoscripts.client.sugar.toItem
 import net.minecraft.client.DeltaTracker
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.Identifier
+import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.item.ItemStack
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
@@ -101,6 +99,9 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
 
             table.set("width", width)
             table.set("height", height)
+            // Logical window pixels match ImGui, even on a HiDPI framebuffer.
+            table.set("screenWidth", mc.window.screenWidth)
+            table.set("screenHeight", mc.window.screenHeight)
             return table
         }
     }
@@ -439,30 +440,29 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
 
     private inner class RenderItemStackFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val ctx = context ?: return NIL
-
             if (args.narg() < 3) return NIL
-
-            val x = args.optint(1, 0)
-            val y = args.optint(2, 0)
-            val itemStackArg = args.arg(3)
+            val stack = args.arg(3).touserdata() as? ItemStack ?: return NIL
+            if (stack.isEmpty) return FALSE
             val scale = args.optdouble(4, 1.0).toFloat()
-
-            val itemStack = if (itemStackArg.isItem()) itemStackArg.toItem() else null
-
-            if (itemStack != null) {
-                if (scale != 1.0f) {
-                    ctx.pose().pushMatrix()
-                    ctx.pose().translate(x.toFloat(), y.toFloat())
-                    ctx.pose().scale(scale, scale)
-                    ctx.fakeItem(itemStack, 0, 0)
-                    ctx.pose().popMatrix()
+            if (!scale.isFinite() || scale <= 0f) return FALSE
+            val owner = args.arg(5).touserdata() as? LivingEntity
+            val decorations = args.optboolean(6, false)
+            val pose = gui.pose()
+            pose.pushMatrix()
+            try {
+                pose.translate(args.checkdouble(1).toFloat(), args.checkdouble(2).toFloat())
+                pose.scale(scale, scale)
+                // Keep the original stack and holder for component- and use-dependent models.
+                if (owner != null) {
+                    gui.item(owner, stack, 0, 0, 0)
                 } else {
-                    ctx.fakeItem(itemStack, x, y)
+                    gui.fakeItem(stack, 0, 0)
                 }
-                return TRUE
+                if (decorations) gui.itemDecorations(mc.font, stack, 0, 0)
+            } finally {
+                pose.popMatrix()
             }
-            return NIL
+            return TRUE
         }
     }
 
