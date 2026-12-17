@@ -633,6 +633,22 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         else -> 0L
     }
 
+    // A player portrait is the 8x8 face followed by its translucent hat layer.
+    private inline fun imageLayers(args: Varargs, uvStart: Int,
+                                   draw: (Float, Float, Float, Float) -> Unit) {
+        val u0 = args.optdouble(uvStart, 0.0).toFloat()
+        val v0 = args.optdouble(uvStart + 1, 0.0).toFloat()
+        val u1 = args.optdouble(uvStart + 2, 1.0).toFloat()
+        val v1 = args.optdouble(uvStart + 3, 1.0).toFloat()
+        if ((args.arg(1) as? Textures.ItemTexture)?.head == true) {
+            for (column in 1..5 step 4) {
+                draw((column + u0) / 8f, (1 + v0) / 8f, (column + u1) / 8f, (1 + v1) / 8f)
+            }
+        } else {
+            draw(u0, v0, u1, v1)
+        }
+    }
+
     private inner class RenderDLImageFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             val textureID = textureId(args.arg(1))
@@ -641,12 +657,9 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             val y = args.optdouble(3, 0.0).toFloat()
             val width = args.optdouble(4, 0.0).toFloat()
             val height = args.optdouble(5, 0.0).toFloat()
-            val uvMinX = args.optdouble(6, 0.0).toFloat()
-            val uvMinY = args.optdouble(7, 0.0).toFloat()
-            val uvMaxX = args.optdouble(8, 1.0).toFloat()
-            val uvMaxY = args.optdouble(9, 1.0).toFloat()
-
-            queue.renderImage(textureID, x, y, width, height, uvMinX, uvMinY, uvMaxX, uvMaxY)
+            imageLayers(args, 6) { u0, v0, u1, v1 ->
+                queue.renderImage(textureID, x, y, width, height, u0, v0, u1, v1)
+            }
             return TRUE
         }
     }
@@ -671,12 +684,6 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             val p4x = p4.get("x").optdouble(0.0).toFloat()
             val p4y = p4.get("y").optdouble(0.0).toFloat()
             
-            // UV coordinates (optional, default to full texture)
-            val uvMinX = args.optdouble(6, 0.0).toFloat()
-            val uvMinY = args.optdouble(7, 0.0).toFloat()
-            val uvMaxX = args.optdouble(8, 1.0).toFloat()
-            val uvMaxY = args.optdouble(9, 1.0).toFloat()
-            
             // Color (optional, default to white)
             val red = args.optint(10, 255)
             val green = args.optint(11, 255)
@@ -684,7 +691,9 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             val alpha = args.optint(13, 255)
             val color = queue.makeImGuiColor(red, green, blue, alpha)
 
-            queue.renderImageQuad(textureID, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, uvMinX, uvMinY, uvMaxX, uvMaxY, color)
+            imageLayers(args, 6) { u0, v0, u1, v1 ->
+                queue.renderImageQuad(textureID, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y, u0, v0, u1, v1, color)
+            }
             return TRUE
         }
     }
@@ -977,14 +986,16 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             if (args.isvalue(1) && args.isvalue(2) && args.isvalue(3)) {
                 val image = textureId(args.arg(1))
                 if (image > 0) {
-                    if (args.narg() == 7) {
-                        ImGui.image(image, args.arg(2).tofloat(), args.arg(3).tofloat(), args.arg(4).tofloat(), args.arg(5).tofloat(), args.arg(6).tofloat(), args.arg(7).tofloat())
-                    }
-                    else if (args.narg() == 5) {
-                        ImGui.image(image, args.arg(2).tofloat(), args.arg(3).tofloat(), args.arg(4).tofloat(), args.arg(5).tofloat())
-                    }
-                    else {
-                        ImGui.image(image, args.arg(2).tofloat(), args.arg(3).tofloat())
+                    var overlay = false
+                    imageLayers(args, 4) { u0, v0, u1, v1 ->
+                        if (!overlay) {
+                            ImGui.image(image, args.arg(2).tofloat(), args.arg(3).tofloat(), u0, v0, u1, v1)
+                        } else if (ImGui.isItemVisible()) {
+                            ImGui.getWindowDrawList().addImage(image,
+                                ImGui.getItemRectMinX(), ImGui.getItemRectMinY(),
+                                ImGui.getItemRectMaxX(), ImGui.getItemRectMaxY(), u0, v0, u1, v1)
+                        }
+                        overlay = true
                     }
                     return TRUE
                 }
