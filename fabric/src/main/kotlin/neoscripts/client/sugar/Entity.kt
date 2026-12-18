@@ -1,14 +1,14 @@
 package com.nekiplay.neoscripts.client.sugar
 
 import com.nekiplay.neoscripts.ClientMain.mc
-import com.nekiplay.neoscripts.client.utils.aiming.RotationManager
+import com.nekiplay.neoscripts.client.utils.aiming.SentRotation
 import net.minecraft.world.entity.Entity
 
 fun Entity.getRotation(): Pair<Float, Float> {
-    return if (this == mc.player && !RotationManager.getCurrentYaw().isNaN()) {
-        Pair(RotationManager.getCurrentYaw(), RotationManager.getCurrentPitch())
+    val player = mc.player
+    if (player != null && this === player) {
+        val rotation = SentRotation.current(player)
+        return Pair(rotation.yaw, rotation.pitch)
     }
-    else {
-        Pair(this.yRot, this.xRotO)
-    }
+    return Pair(this.yRot, this.xRotO)
 }
