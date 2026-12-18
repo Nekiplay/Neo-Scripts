@@ -3,7 +3,9 @@ package com.nekiplay.neoscripts.common.mixins.minecraft;
 import com.nekiplay.neoscripts.client.events.PacketEvent;
 import com.nekiplay.neoscripts.client.events.main.EventBus;
 import com.nekiplay.neoscripts.client.utils.ServerUtil;
+import com.nekiplay.neoscripts.client.utils.aiming.SentRotation;
 import io.netty.channel.ChannelFutureListener;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import io.netty.channel.ChannelHandlerContext;
 import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.minecraft.network.Connection;
@@ -37,6 +39,17 @@ public abstract class ClientConnectionMixin {
             this.send(event.getPacket(), listener, true);
         }
 
+    }
+
+    // Observe the packet after send events can cancel or replace it.
+    @Inject(method = "sendPacket", at = @At("RETURN"))
+    private void neoscripts$trackRotation(Packet<?> packet, ChannelFutureListener listener, boolean flush, CallbackInfo ci) {
+        if (packet instanceof ServerboundMovePlayerPacket move && move.hasRotation()) {
+            var player = mc.player;
+            if (player != null && player.connection.getConnection() == (Object) this) {
+                SentRotation.record(player, move.getYRot(0), move.getXRot(0));
+            }
+        }
     }
 
     @Inject(method = "channelRead0(Lio/netty/channel/ChannelHandlerContext;Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"), cancellable = true)

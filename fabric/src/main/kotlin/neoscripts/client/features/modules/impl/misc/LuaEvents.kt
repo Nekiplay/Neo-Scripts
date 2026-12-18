@@ -14,7 +14,7 @@ import com.nekiplay.neoscripts.client.features.lua.objects.render.WorldRendererO
 import com.nekiplay.neoscripts.client.features.modules.ClientModule
 import com.nekiplay.neoscripts.client.sugar.getFormattedString
 import com.nekiplay.neoscripts.client.sugar.getJsonString
-import com.nekiplay.neoscripts.client.utils.aiming.RotationManager
+import com.nekiplay.neoscripts.client.utils.aiming.SentRotation
 import com.nekiplay.neoscripts.client.utils.render.LevelRenderExtractionCallback
 import com.nekiplay.neoscripts.client.utils.render.primitive.PrimitiveCollector
 import com.nekiplay.neoscripts.client.utils.scheduler.MessageScheduler
@@ -227,20 +227,8 @@ object LuaEvents : ClientModule() {
                     packet.change.position.z
                 }
 
-                val activeYaw = if (RotationManager.getCurrentYaw().isNaN()) {
-                    player?.yRot ?: 0f
-                } else {
-                    RotationManager.getCurrentYaw()
-                }
-
-                val activePitch = if (RotationManager.getCurrentPitch().isNaN()) {
-                    player?.xRot ?: 0f
-                } else {
-                    RotationManager.getCurrentPitch()
-                }
-
-                // Проверяем наличие фактических изменений
-                val rotationChanged = player == null || targetYaw != activeYaw || targetPitch != activePitch
+                val active = player?.let { SentRotation.current(it) }
+                val rotationChanged = active == null || targetYaw != active.yaw || targetPitch != active.pitch
                 val positionChanged = player == null || targetX != player.x || targetY != player.y || targetZ != player.z
 
                 LUA_MANAGER?.scripts?.values?.forEach { script ->

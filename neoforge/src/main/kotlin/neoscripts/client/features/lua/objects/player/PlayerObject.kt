@@ -11,6 +11,7 @@ import com.nekiplay.neoscripts.client.utils.PlayerUtils
 import com.nekiplay.neoscripts.client.utils.RaycastUtils
 import com.nekiplay.neoscripts.client.utils.RotationUtils
 import com.nekiplay.neoscripts.client.utils.aiming.RotationManager
+import com.nekiplay.neoscripts.client.utils.aiming.SentRotation
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaScoreboard
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.core.LuaVector3d
@@ -279,24 +280,14 @@ class PlayerObject : LuaValue() {
                     return NIL
                 }
 
-                val hitResult = if (!RotationManager.getCurrentLastYaw().isNaN()) {
-                    RaycastUtils.rayTrace(
-                        mc.cameraEntity,
-                        4.5,
-                        RotationManager.getCurrentLastYaw(),
-                        RotationManager.getCurrentPitch(),
-                        targetBlocks
-                    )
-                }
-                else {
-                    RaycastUtils.rayTrace(
-                        mc.cameraEntity,
-                        4.5,
-                        player.yRot,
-                        player.xRot,
-                        targetBlocks
-                    )
-                }
+                val rotation = SentRotation.current(player)
+                val hitResult = RaycastUtils.rayTrace(
+                    mc.cameraEntity,
+                    4.5,
+                    rotation.yaw,
+                    rotation.pitch,
+                    targetBlocks
+                )
                 return if (hitResult != null) {
                     LuaRaycast(hitResult)
                 } else {
@@ -334,24 +325,14 @@ class PlayerObject : LuaValue() {
                     return NIL
                 }
 
-                val hitResult = if (!RotationManager.getCurrentLastYaw().isNaN()) {
-                    RaycastUtils.rayTrace(
-                        mc?.cameraEntity!!,
-                        4.5,
-                        RotationManager.getCurrentLastYaw(),
-                        RotationManager.getCurrentPitch(),
-                        targetBlocks
-                    )
-                }
-                else {
-                    RaycastUtils.rayTrace(
-                        mc?.cameraEntity!!,
-                        4.5,
-                        player.yRot,
-                        player.xRot,
-                        targetBlocks
-                    )
-                }
+                val rotation = SentRotation.current(player)
+                val hitResult = RaycastUtils.rayTrace(
+                    mc?.cameraEntity!!,
+                    4.5,
+                    rotation.yaw,
+                    rotation.pitch,
+                    targetBlocks
+                )
                 return if (hitResult != null) {
                     LuaRaycast(hitResult)
                 } else {
@@ -368,23 +349,14 @@ class PlayerObject : LuaValue() {
         ): LuaValue? {
             if (arg1?.isnumber() == true) {
                 val player = mc.player ?: return NIL
-                val hitResult = if (!RotationManager.getCurrentYaw().isNaN()) {
-                    RaycastUtils.findCrosshairEntity(
-                        mc.cameraEntity,
-                        player.eyePosition,
-                        RotationManager.getCurrentYaw(),
-                        RotationManager.getCurrentPitch(),
-                        arg1.todouble()
-                    )
-                } else {
-                    RaycastUtils.findCrosshairEntity(
-                        mc.cameraEntity,
-                        mc.player?.eyePosition,
-                        player.yRot,
-                        player.xRotO,
-                        arg1.todouble()
-                    )
-                }
+                val rotation = SentRotation.current(player)
+                val hitResult = RaycastUtils.findCrosshairEntity(
+                    mc.cameraEntity,
+                    player.eyePosition,
+                    rotation.yaw,
+                    rotation.pitch,
+                    arg1.todouble()
+                )
                 return if (hitResult != null) {
                     LuaRaycast(hitResult)
                 } else {
@@ -401,25 +373,15 @@ class PlayerObject : LuaValue() {
         ): LuaValue? {
             if (arg1?.isnumber() == true) {
                 val player = mc.player ?: return NIL
-                val hitResult = if (!RotationManager.getCurrentYaw().isNaN()) {
-                    RaycastUtils.findCrosshairTarget(
-                        mc.cameraEntity,
-                        player.eyePosition,
-                        RotationManager.getCurrentYaw(),
-                        RotationManager.getCurrentPitch(),
-                        arg1.todouble(),
-                        arg1.todouble()
-                    )
-                } else {
-                    RaycastUtils.findCrosshairTarget(
-                        mc.cameraEntity,
-                        mc.player?.eyePosition,
-                        player.yRot,
-                        player.xRotO,
-                        arg1.todouble(),
-                        arg1.todouble()
-                    )
-                }
+                val rotation = SentRotation.current(player)
+                val hitResult = RaycastUtils.findCrosshairTarget(
+                    mc.cameraEntity,
+                    player.eyePosition,
+                    rotation.yaw,
+                    rotation.pitch,
+                    arg1.todouble(),
+                    arg1.todouble()
+                )
                 return if (hitResult != null) {
                     LuaRaycast(hitResult)
                 } else {
@@ -553,14 +515,9 @@ class PlayerObject : LuaValue() {
             val player = mc.player;
             return if (player != null) {
                 val table = tableOf()
-                if (!RotationManager.getCurrentYaw().isNaN()) {
-                    table.set("yaw", valueOf(RotationManager.getCurrentYaw().toDouble()))
-                    table.set("pitch", valueOf(RotationManager.getCurrentPitch().toDouble()))
-                }
-                else {
-                    table.set("yaw", valueOf(player.yRot.toDouble()))
-                    table.set("pitch", valueOf(player.xRot.toDouble()))
-                }
+                val rotation = SentRotation.current(player)
+                table.set("yaw", valueOf(rotation.yaw.toDouble()))
+                table.set("pitch", valueOf(rotation.pitch.toDouble()))
                 table
             } else {
                 NIL
