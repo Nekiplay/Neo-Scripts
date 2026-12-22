@@ -1,16 +1,38 @@
-package com.nekiplay.neoscripts.server.features.lua
+package com.nekiplay.neoscripts.common.features.lua
 
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.inventory.AbstractContainerMenu
+import net.minecraft.world.inventory.ContainerInput
+import net.minecraft.world.inventory.AnvilMenu
 import org.luaj.vm2.LuaError
 import org.luaj.vm2.LuaUserdata
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
 import org.luaj.vm2.lib.VarArgFunction
 
+internal interface MenuWindow {
+    val viewer: Player
+    val mode: String? get() = null
+    fun isActive(): Boolean
+    fun close()
+    val nativeMenu: AbstractContainerMenu
+    val size: Int
+    val kind: String
+    val title: String
+    val handle: LuaContainer
+    val revision: Int
+    fun canTake(index: Int): Boolean
+    fun setCanTake(index: Int, allowed: Boolean)
+    fun clearEntries()
+    fun setEntry(index: Int, entry: LuaValue, count: LuaValue)
+    fun allows(index: Int, input: ContainerInput): Boolean
+}
+
 /** One stable Lua identity for a single opening, even when Minecraft reuses a window ID. */
-internal class LuaContainer(menu: ScriptWindow) : LuaUserdata(Any()) {
-    private var current: ScriptWindow? = menu
+internal class LuaContainer(menu: MenuWindow) : LuaUserdata(Any()) {
+    private var current: MenuWindow? = menu
     private val id = menu.nativeMenu.containerId
     private val size = menu.size
     private val kind = menu.kind
@@ -20,10 +42,9 @@ internal class LuaContainer(menu: ScriptWindow) : LuaUserdata(Any()) {
         current = null
     }
 
-    private fun active(): ScriptWindow? {
+    private fun active(): MenuWindow? {
         val menu = current ?: return null
-        if (menu.owner.server?.isSameThread != true) throw LuaError("Use server.runTask for container access")
-        return menu.takeIf { it.viewer.containerMenu === it }
+        return menu.takeIf { it.isActive() }
     }
 
     override fun tojstring() = "LuaContainer($kind, $id)"
@@ -34,9 +55,9 @@ internal class LuaContainer(menu: ScriptWindow) : LuaUserdata(Any()) {
         "type" -> valueOf(kind)
         "title" -> valueOf(title)
         "player" -> active()?.let { LuaEntity(it.viewer) } ?: NIL
-        "mode" -> (active() as? ScriptAnvil)?.let { valueOf(it.mode) } ?: NIL
-        "name" -> (active() as? ScriptAnvil)?.let { valueOf(ServerInventoryEvents.anvilName(it)) } ?: NIL
-        "cost" -> (active() as? ScriptAnvil)?.let { valueOf(it.cost) } ?: NIL
+        "mode" -> active()?.mode?.let { valueOf(it) } ?: NIL
+        "name" -> (active()?.nativeMenu as? AnvilMenu)?.let { valueOf(anvilName(it)) } ?: NIL
+        "cost" -> (active()?.nativeMenu as? AnvilMenu)?.let { valueOf(it.cost) } ?: NIL
         "setItem", "getItem", "removeItem", "clear", "setCanTake", "canTake", "close", "isOpen" ->
             object : VarArgFunction() {
                 override fun invoke(args: Varargs): Varargs {
@@ -45,7 +66,7 @@ internal class LuaContainer(menu: ScriptWindow) : LuaUserdata(Any()) {
                     when (name) {
                         "isOpen" -> return TRUE
                         "close" -> {
-                            menu.viewer.closeContainer()
+                            menu.close()
                             return TRUE
                         }
                         "clear" -> {

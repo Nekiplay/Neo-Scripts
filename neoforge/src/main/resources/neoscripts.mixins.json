@@ -56,6 +56,7 @@
     "firmament.ModAnnouncerMixin",
     "gui.AbstractContainerMenuMixin",
     "gui.AbstractContainerScreenMixin",
+    "gui.LocalAnvilMixin",
     "gui.AbstractSignEditScreenAccessor",
     "minecraft.LevelRendererAccessor",
     "minecraft.MouseHandlerAccessor",

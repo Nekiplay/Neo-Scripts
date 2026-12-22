@@ -1,5 +1,8 @@
 package com.nekiplay.neoscripts.server.features.lua
 
+import com.nekiplay.neoscripts.common.features.lua.MenuWindow
+import com.nekiplay.neoscripts.common.features.lua.LuaContainer
+import com.nekiplay.neoscripts.common.features.lua.menuStack
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
@@ -13,20 +16,14 @@ import net.minecraft.world.item.Items
 import org.luaj.vm2.LuaError
 import org.luaj.vm2.LuaValue
 
-internal interface ScriptWindow {
+internal interface ScriptWindow : MenuWindow {
     val owner: LuaServerScript
-    val viewer: ServerPlayer
-    val nativeMenu: AbstractContainerMenu
-    val size: Int
-    val kind: String
-    val title: String
-    val handle: LuaContainer
-    val revision: Int
-    fun canTake(index: Int): Boolean
-    fun setCanTake(index: Int, allowed: Boolean)
-    fun clearEntries()
-    fun setEntry(index: Int, entry: LuaValue, count: LuaValue)
-    fun allows(index: Int, input: ContainerInput): Boolean
+    override val viewer: ServerPlayer
+    override fun isActive(): Boolean {
+        if (owner.server?.isSameThread != true) throw LuaError("Use server.runTask for container access")
+        return viewer.containerMenu === nativeMenu
+    }
+    override fun close() = viewer.closeContainer()
 }
 
 /** Input mode owns disposable stacks. Vanilla mode owns real player items. */
@@ -35,7 +32,7 @@ internal class ScriptAnvil private constructor(
     override val viewer: ServerPlayer,
     id: Int,
     override val title: String,
-    val mode: String
+    override val mode: String
 ) : AnvilMenu(id, viewer.inventory), ScriptWindow {
     override val nativeMenu get() = this
     override val kind = "anvil"

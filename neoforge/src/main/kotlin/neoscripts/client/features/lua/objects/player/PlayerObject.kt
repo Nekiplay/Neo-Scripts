@@ -1,5 +1,7 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.player
 
+import com.nekiplay.neoscripts.client.features.lua.ClientMenu
+import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.client.features.lua.objects.VisibleEntities
 import com.nekiplay.neoscripts.ClientMain.mcSafe as mc
 import com.nekiplay.neoscripts.common.mixins.gui.HudAccessor
@@ -42,7 +44,7 @@ import org.luaj.vm2.lib.VarArgFunction
 import org.luaj.vm2.lib.ZeroArgFunction
 import org.luaj.vm2.lib.jse.JavaInstance
 
-class PlayerObject : LuaValue() {
+class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
     override fun call(): LuaValue {
         return this
     }
@@ -77,6 +79,15 @@ class PlayerObject : LuaValue() {
 
     private val functions: Map<LuaValue, LuaValue> by lazy {
         buildMap {
+            val open = object : VarArgFunction() {
+                override fun invoke(args: Varargs) = ClientMenu.open(owner,
+                    if (args.arg1() === this@PlayerObject) args.subargs(2) else args)
+            }
+            put(valueOf("openContainer"), open)
+            put(valueOf("openMenu"), open)
+            put(valueOf("getOpenContainer"), object : VarArgFunction() {
+                override fun invoke(args: Varargs): LuaValue = ClientMenu.current()?.handle ?: NIL
+            })
             put(LuaValue.valueOf("input"), InputObject())
             put(LuaValue.valueOf("inventory"), InventoryObject())
             put(LuaValue.valueOf("network"), NetworkObject())

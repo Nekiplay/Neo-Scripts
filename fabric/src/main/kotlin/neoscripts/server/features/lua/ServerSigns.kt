@@ -1,6 +1,7 @@
 package com.nekiplay.neoscripts.server.features.lua
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.shapes.CollisionContext
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtOps
 import net.minecraft.network.chat.Component
@@ -27,17 +28,45 @@ object ServerSigns {
     private val pending = mutableMapOf<ServerPlayer, Prompt>()
     private var nextId = 0
 
+    // Find the highest collision surface under the footprint, including partial blocks.
+    private fun signPosition(player: ServerPlayer, level: ServerLevel): BlockPos? {
+        val box = player.boundingBox
+        val context = CollisionContext.of(player)
+        val feet = player.blockPosition()
+        var highest = Double.NEGATIVE_INFINITY
+        var floor: BlockPos? = null
+        val columns = BlockPos.betweenClosed(
+            BlockPos.containing(box.minX, box.minY, box.minZ),
+            BlockPos.containing(box.maxX, box.minY, box.maxZ)
+        ).map { it.immutable() }.sortedBy { it != feet }
+        for (column in columns) {
+            if (!level.hasChunkAt(column)) continue
+            for (depth in 0..8) {
+                val pos = column.below(depth)
+                if (!level.isInWorldBounds(pos)) continue
+                val shape = level.getBlockState(pos).getCollisionShape(level, pos, context)
+                for (part in shape.toAabbs()) {
+                    val top = pos.y + part.maxY
+                    if (top > box.minY + 1e-5 || top <= highest) continue
+                    if (pos.x + part.maxX <= box.minX || pos.x + part.minX >= box.maxX ||
+                        pos.z + part.maxZ <= box.minZ || pos.z + part.minZ >= box.maxZ) continue
+                    highest = top
+                    floor = pos
+                }
+            }
+        }
+        val support = floor ?: return null
+        // Match SignBlockEntity.playerIsTooFarAwayToEdit so the editor stays open.
+        return (1..3).asSequence().map { support.below(it) }.firstOrNull {
+            level.isInWorldBounds(it) && player.isWithinBlockInteractionRange(it, 4.0) &&
+                !level.getBlockState(it).hasBlockEntity()
+        }
+    }
+
     internal fun open(owner: LuaServerScript, player: ServerPlayer, lines: LuaValue, tag: LuaValue): LuaValue {
         if (player in pending || player.isRemoved || !player.isAlive) return LuaValue.NIL
         val level = player.level()
-        // Keep the supporting block intact, including on a one-block platform.
-        val feet = player.blockPosition()
-        val pos = (2..4).asSequence().map { feet.below(it) }.firstOrNull {
-            level.isInWorldBounds(it) && level.hasChunkAt(it) && !level.getBlockState(it).hasBlockEntity()
-        } ?: feet.above(3).takeIf {
-            // At the bottom of the world there may be no block below the floor.
-            level.isInWorldBounds(it) && level.hasChunkAt(it) && level.isEmptyBlock(it)
-        } ?: return LuaValue.NIL
+        val pos = signPosition(player, level) ?: return LuaValue.NIL
         var text = SignText()
         if (!lines.isnil()) lines.checktable()
         for (i in 0..3) {

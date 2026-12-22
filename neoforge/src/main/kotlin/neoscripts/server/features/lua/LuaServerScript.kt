@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.server.features.lua
 
+import com.nekiplay.neoscripts.common.features.lua.InventoryEvent
 import com.nekiplay.neoscripts.common.features.lua.EntityCallbacks
 import com.nekiplay.neoscripts.ClientMain
 import com.nekiplay.neoscripts.client.sugar.isItem

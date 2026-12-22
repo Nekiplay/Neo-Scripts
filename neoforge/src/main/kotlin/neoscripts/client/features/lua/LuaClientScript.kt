@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.client.features.lua
 
+import com.nekiplay.neoscripts.common.features.lua.InventoryEvent
 import com.nekiplay.neoscripts.common.features.lua.EntityCallbacks
 import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.arguments.StringArgumentType
@@ -107,7 +108,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     private val inventoryItemChangeCallbacks = ArrayList<LuaValue>()
     private val particleCallbacks = ArrayList<LuaValue>()
     private val soundCallbacks = ArrayList<LuaValue>()
-    private val slotClicksCallbacks = ArrayList<LuaValue>()
+    private val menuCallbacks = InventoryEvent.entries.associateWith { ArrayList<LuaValue>() }
+    private val slotClicksCallbacks get() = menuCallbacks.getValue(InventoryEvent.CLICK)
     private val titleCallbacks = ArrayList<LuaValue>()
     private val actionBarCallbacks = ArrayList<LuaValue>()
     private val chunkLoadCallbacks = ArrayList<LuaValue>()
@@ -186,6 +188,22 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
 
     private fun registerEventRegistrationFunctions() {
         entityCallbacks.install()
+        for ((event, callbacks) in menuCallbacks) {
+            fun binding(add: Boolean) = object : OneArgFunction() {
+                override fun call(callback: LuaValue): LuaValue {
+                    if (!callback.isfunction()) return FALSE
+                    return valueOf(synchronized(callbacksLock) {
+                        if (add) callbacks.add(callback) else callbacks.remove(callback)
+                    })
+                }
+            }
+            val name = event.apiName
+            scriptGlobals.set("on$name", binding(true))
+            for (suffix in listOf("", "Callback")) {
+                scriptGlobals.set("register$name$suffix", binding(true))
+                scriptGlobals.set("unregister$name$suffix", binding(false))
+            }
+        }
         scriptGlobals.set("registerUnloadCallback", object : OneArgFunction() {
             override fun call(callback: LuaValue): LuaValue {
                 if (!callback.isfunction()) return FALSE
@@ -397,15 +415,6 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             }
         })
 
-        scriptGlobals.set("registerSlotClick", object : VarArgFunction() {
-            override fun invoke(args: Varargs): Varargs {
-                val callback = args.arg(1)
-                if (!callback.isfunction()) return FALSE
-                synchronized(callbacksLock) {
-                    return valueOf(slotClicksCallbacks.add(callback))
-                }
-            }
-        })
 
         // Packet events
         scriptGlobals.set("registerServerSideRotationEvent", object : VarArgFunction() {
@@ -568,15 +577,6 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             }
         })
 
-        scriptGlobals.set("unregisterSlotClick", object : VarArgFunction() {
-            override fun invoke(args: Varargs): Varargs {
-                val callback = args.arg(1)
-                if (!callback.isfunction()) return FALSE
-                synchronized(callbacksLock) {
-                    return valueOf(slotClicksCallbacks.remove(callback))
-                }
-            }
-        })
 
         scriptGlobals.set("unregisterSoundPlay", object : VarArgFunction() {
             override fun invoke(args: Varargs): Varargs {
@@ -1160,6 +1160,26 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     val hasLuaInvokeCallbacks: Boolean get() = synchronized(callbacksLock) { luaInvokeCallbacks.isNotEmpty() }
 
     // Event handlers
+    internal fun menuEvent(event: InventoryEvent, menu: ClientMenu, fill: (LuaValue) -> Unit): Boolean {
+        val callbacks = synchronized(callbacksLock) { menuCallbacks.getValue(event).toList() }
+        var allow = true
+        for (callback in callbacks) {
+            if (!menu.isActive()) return false
+            val data = LuaValue.tableOf()
+            data.set("player", LuaEntity(menu.viewer))
+            data.set("world", WorldObject())
+            data.set("containerId", LuaValue.valueOf(menu.nativeMenu.containerId))
+            data.set("container", menu.handle)
+            fill(data)
+            try {
+                if (callback.call(data) == LuaValue.FALSE) allow = false
+            } catch (e: Exception) {
+                ClientMain.LOGGER?.error("Error in ${event.apiName} callback in $scriptName", e)
+            }
+        }
+        return allow
+    }
+
     fun onSlotClick(slot: Int, button: Int, clickType: Int) {
         val callbacks = synchronized(callbacksLock) {
             slotClicksCallbacks.toTypedArray()
@@ -1668,7 +1688,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         systemModuleCache[name.lowercase()]?.let { return it }
 
         val module: LuaValue = when (name.lowercase()) {
-            "player" -> PlayerObject()
+            "player" -> PlayerObject(this)
             "gcd", "gdc" -> GcdObject()
             "world" -> WorldObject()
             "modules" -> ModulesObject()
@@ -1915,6 +1935,9 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
 
         // Очищаем библиотеки
         threadLib?.stopAllThreads()
+        net.minecraft.client.Minecraft.getInstance().execute {
+            ClientMenu.current()?.takeIf { it.owner === this }?.close()
+        }
         tcpLib?.cleanup()
         udpLib?.cleanup()
         for (command in commandCallbacks.keys) {
@@ -1950,7 +1973,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             commandSuggestionsCallbacks.clear()
             soundCallbacks.clear()
             imguiInitCallbacks.clear()
-            slotClicksCallbacks.clear()
+            menuCallbacks.values.forEach { it.clear() }
             clientSidePlayerSetPositionCallbacks.clear()
             titleCallbacks.clear()
             actionBarCallbacks.clear()
