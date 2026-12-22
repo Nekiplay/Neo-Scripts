@@ -26,7 +26,7 @@ internal data class RotationTarget(val yaw: Float, val pitch: Float) {
     }
 }
 
-class GdcObject : LuaTable() {
+class GcdObject : LuaTable() {
     init {
         set("getSensitivity", object : ZeroArgFunction() {
             override fun call(): LuaValue = valueOf(mc.options.sensitivity().get())

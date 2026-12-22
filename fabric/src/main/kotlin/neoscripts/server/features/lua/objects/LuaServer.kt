@@ -1,5 +1,9 @@
 package com.nekiplay.neoscripts.server.features.lua.objects
 
+import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
+import com.nekiplay.neoscripts.server.features.lua.ScriptMenu
+import net.minecraft.server.level.ServerPlayer
+import org.luaj.vm2.LuaError
 import com.nekiplay.neoscripts.client.sugar.toComponent
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
 import net.minecraft.core.registries.Registries
@@ -24,7 +28,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-class LuaServer(val server: MinecraftServer?) : LuaValue() {
+class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript? = null) : LuaValue() {
 
     companion object {
         // Отдельный поток только для задержек; сам колбэк всегда выполняется на главном потоке сервера
@@ -50,6 +54,9 @@ class LuaServer(val server: MinecraftServer?) : LuaValue() {
             "getLevels", "getWorlds" -> GetLevels()
             "getOnlinePlayers" -> GetOnlinePlayers()
             "getPlayer" -> GetPlayer()
+            "openContainer", "openMenu" -> OpenContainer()
+            "getOpenContainer" -> GetOpenContainer()
+            "executePlayerCommand", "executeCommandAsPlayer" -> ExecutePlayerCommand()
             "broadcast" -> Broadcast()
             "executeCommand", "runCommand" -> ExecuteConsoleCommand()
             "schedule" -> Schedule()
@@ -69,6 +76,41 @@ class LuaServer(val server: MinecraftServer?) : LuaValue() {
         override fun call(): LuaValue {
             val worldRoot = server?.getWorldPath(LevelResource.ROOT)
             return valueOf(worldRoot.toString())
+        }
+    }
+
+    private fun onlinePlayer(value: LuaValue): ServerPlayer? {
+        val srv = server ?: return null
+        if (!srv.isSameThread) throw LuaError("Use server.runTask for player actions off the server thread")
+        val player = (value as? LuaEntity)?.entity as? ServerPlayer
+            ?: return if (value.isstring()) srv.playerList.getPlayer(value.tojstring()) else null
+        return player.takeIf { srv.playerList.getPlayer(it.uuid) === it }
+    }
+
+    private inner class OpenContainer : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val player = onlinePlayer(args.arg1()) ?: return NIL
+            val options = if (args.arg(2).istable()) args.arg(2) else tableOf().apply {
+                set("type", args.arg(2))
+                set("title", args.arg(3))
+                set("rows", args.arg(4))
+            }
+            return ScriptMenu.open(owner ?: return NIL, player, options)
+        }
+    }
+
+    private inner class GetOpenContainer : OneArgFunction() {
+        override fun call(target: LuaValue): LuaValue =
+            (onlinePlayer(target)?.containerMenu as? ScriptMenu)?.handle ?: NIL
+    }
+
+    private inner class ExecutePlayerCommand : TwoArgFunction() {
+        override fun call(target: LuaValue, text: LuaValue): LuaValue {
+            val player = onlinePlayer(target) ?: return FALSE
+            val command = text.checkjstring().trim().removePrefix("/")
+            if (command.isBlank()) return FALSE
+            server!!.commands.performPrefixedCommand(player.createCommandSourceStack(), command)
+            return TRUE
         }
     }
 

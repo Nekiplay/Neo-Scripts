@@ -40,6 +40,8 @@
     "minecraft.item.MixinFireworkRocketEntity",
     "minecraft.item.MixinItem",
     "packets.ClientPacketListenerMixin",
+    "packets.QuickCraftInvoker",
+    "packets.ServerInventoryMixin",
     "packets.ServerboundMovePlayerPacketAccessor",
     "renderer.BlockEntityRenderStateAccessor"
   ],

@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.server.features.lua
 
+import com.nekiplay.neoscripts.common.features.lua.EntityCallbacks
 import com.nekiplay.neoscripts.ClientMain
 import com.nekiplay.neoscripts.client.sugar.isItem
 import com.nekiplay.neoscripts.client.sugar.toItem
@@ -98,6 +99,8 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     private val breakBlockBeforeCallbacks = ArrayList<LuaValue>()
     private val breakBlockAfterCallbacks = ArrayList<LuaValue>()
     private val breakBlockCancelCallbacks = ArrayList<LuaValue>()
+    internal val entityCallbacks = EntityCallbacks(this, serverSide = true)
+    private val inventoryCallbacks = InventoryEvent.entries.associateWith { ArrayList<LuaValue>() }
     private val attackEntityCallbacks = ArrayList<LuaValue>()
     private val useEntityCallbacks = ArrayList<LuaValue>()
     private val useItemCallbacks = ArrayList<LuaValue>()
@@ -157,6 +160,15 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     }
 
     private fun registerEventRegistrationFunctions() {
+        entityCallbacks.install()
+        for ((event, callbacks) in inventoryCallbacks) {
+            val name = event.apiName
+            registerInteractionEventFunction("on$name", callbacks)
+            for (suffix in listOf("", "Callback")) {
+                registerInteractionEventFunction("register$name$suffix", callbacks)
+                unregisterInteractionEventFunction("unregister$name$suffix", callbacks)
+            }
+        }
         scriptGlobals.set("registerUnloadCallback", object : OneArgFunction() {
             override fun call(callback: LuaValue): LuaValue {
                 if (!callback.isfunction()) return FALSE
@@ -622,7 +634,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
 
         val module: LuaValue = when (name.lowercase()) {
             "server" -> {
-                LuaServer(server)
+                LuaServer(server, this@LuaServerScript)
             }
             "tcp" -> {
                 if (tcpLib == null) tcpLib = TCPLib()
@@ -866,6 +878,18 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                 ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in server event callback in ${scriptName}", e)
             }
         }
+    }
+
+    internal fun inventoryEvent(event: InventoryEvent, player: ServerPlayer, fill: (LuaValue) -> Unit): Boolean {
+        val callbacks = synchronized(callbacksLock) {
+            val list = inventoryCallbacks.getValue(event)
+            if (list.isEmpty()) return true
+            list.toTypedArray()
+        }
+        val data = baseEventTable(player, player.level(), null)
+        data.set("containerId", LuaValue.valueOf(player.containerMenu.containerId))
+        fill(data)
+        return invokeCancellable(callbacks, data)
     }
 
     private fun baseEventTable(player: Player?, level: Level?, hand: InteractionHand?): LuaValue {
@@ -1119,7 +1143,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         if (callbacks.isEmpty()) return true
 
         val t = LuaValue.tableOf()
-        t.set("server", LuaServer(server))
+        t.set("server", LuaServer(server, this@LuaServerScript))
         t.set("message", messageComponent)
         t.set("overlay", LuaValue.valueOf(overlay))
 
@@ -1185,7 +1209,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         if (callbacks.isEmpty()) return
 
         val t = LuaValue.tableOf()
-        t.set("server", LuaServer(server))
+        t.set("server", LuaServer(server, this@LuaServerScript))
         t.set("message", messageComponent)
         t.set("overlay", LuaValue.valueOf(overlay))
 
@@ -1226,6 +1250,14 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             }
         }
 
+        server?.let { srv ->
+            srv.execute {
+                for (player in srv.playerList.players.toList()) {
+                    if ((player.containerMenu as? ScriptMenu)?.owner === this@LuaServerScript) player.closeContainer()
+                }
+            }
+        }
+
         synchronized(callbacksLock) {
             scriptUnloadCallbacks.clear()
             attackBlockCallbacks.clear()
@@ -1235,6 +1267,8 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             breakBlockBeforeCallbacks.clear()
             breakBlockAfterCallbacks.clear()
             breakBlockCancelCallbacks.clear()
+            entityCallbacks.clear()
+            inventoryCallbacks.values.forEach { it.clear() }
             attackEntityCallbacks.clear()
             useEntityCallbacks.clear()
             useItemCallbacks.clear()

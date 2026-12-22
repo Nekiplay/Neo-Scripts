@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.client.features.lua
 
+import com.nekiplay.neoscripts.common.features.lua.EntityCallbacks
 import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.context.CommandContext
@@ -24,7 +25,7 @@ import com.nekiplay.neoscripts.common.features.lua.objects.misc.ThreadLib
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.XaeroMinimap
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.http.HttpClientLib
 import com.nekiplay.neoscripts.client.features.lua.objects.modules.ModulesObject
-import com.nekiplay.neoscripts.client.features.lua.objects.player.GdcObject
+import com.nekiplay.neoscripts.client.features.lua.objects.player.GcdObject
 import com.nekiplay.neoscripts.client.features.lua.objects.player.PlayerObject
 import com.nekiplay.neoscripts.client.features.lua.objects.player.WindowObject
 import com.nekiplay.neoscripts.client.features.lua.objects.render.TwoRenderObject
@@ -99,7 +100,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     private val useBlockCallbacks = ArrayList<LuaValue>()
     private val attackBlockCallbacks = ArrayList<LuaValue>()
     private val useEntityCallbacks = ArrayList<LuaValue>()
-    internal val entityCallbacks = EntityCallbacks(this)
+    internal val entityCallbacks = EntityCallbacks(this, serverSide = false)
     private val attackEntityCallbacks = ArrayList<LuaValue>()
     private val imguiRenderCallbacks = ArrayList<LuaValue>()
     private val imguiInitCallbacks = ArrayList<LuaValue>()
@@ -1691,7 +1692,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
 
         val module: LuaValue = when (name.lowercase()) {
             "player" -> PlayerObject()
-            "gdc" -> GdcObject()
+            "gcd", "gdc" -> GcdObject()
             "world" -> WorldObject()
             "modules" -> ModulesObject()
 

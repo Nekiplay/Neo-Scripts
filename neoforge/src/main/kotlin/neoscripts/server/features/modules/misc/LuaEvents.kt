@@ -1,5 +1,6 @@
 ﻿package com.nekiplay.neoscripts.server.features.modules.misc
 
+import com.nekiplay.neoscripts.common.features.lua.EntityStateTracker
 import com.nekiplay.neoscripts.ServerMain
 import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
 import com.nekiplay.neoscripts.server.features.lua.objects.ServerWorldObject
@@ -32,6 +33,8 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 
 object LuaEvents : ServerModule() {
+    private val entityTracker = EntityStateTracker()
+
 
     override fun init() {
         registerTickEvents()
@@ -49,7 +52,12 @@ object LuaEvents : ServerModule() {
                 }
             }
         }
-        NeoForge.EVENT_BUS.addListener { _: ServerTickEvent.Post ->
+        NeoForge.EVENT_BUS.addListener { event: ServerTickEvent.Post ->
+            val server = event.server
+            val subscribers = ServerMain.LUA_MANAGER?.scripts?.values?.mapNotNull {
+                (it as? LuaServerScript)?.entityCallbacks
+            }.orEmpty()
+            entityTracker.tick(subscribers) { server.allLevels.flatMap { it.allEntities } }
             ServerMain.LUA_MANAGER?.scripts?.values?.forEach { script ->
                 if (script is LuaServerScript) {
                     script.onServerTick()
@@ -83,6 +91,7 @@ object LuaEvents : ServerModule() {
      */
     private fun registerLifecycleEvents() {
         NeoForge.EVENT_BUS.addListener { event: ServerStoppingEvent ->
+            entityTracker.clear()
             for (level in event.server.allLevels) {
                 val obj = ServerWorldObject(level)
                 ServerMain.LUA_MANAGER?.scripts?.values?.forEach { script ->
