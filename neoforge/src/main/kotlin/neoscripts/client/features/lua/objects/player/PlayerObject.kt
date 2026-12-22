@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.player
 
+import com.nekiplay.neoscripts.client.features.lua.objects.VisibleEntities
 import com.nekiplay.neoscripts.ClientMain.mcSafe as mc
 import com.nekiplay.neoscripts.common.mixins.gui.HudAccessor
 import com.nekiplay.neoscripts.client.sugar.getFormattedString
@@ -105,6 +106,8 @@ class PlayerObject : LuaValue() {
             put(LuaValue.valueOf("getTab"), GetTabFunction())
             put(LuaValue.valueOf("addToast"), AddToastFunction())
             put(LuaValue.valueOf("getBossBar"), GetBossBarFunction())
+            put(LuaValue.valueOf("getVisibleEntities"), VisibleEntities(firstOnly = false))
+            put(LuaValue.valueOf("getReachableEntities"), VisibleEntities(firstOnly = true))
             put(LuaValue.valueOf("raycast"), RayCastFunction())
             put(LuaValue.valueOf("getVisibleBlocks"), GetVisibleBlocksFunction())
             put(LuaValue.valueOf("getVisibleBlocksFromIdentifier"), GetVisibleBlocksFromIdentifierFunction())
@@ -375,24 +378,24 @@ class PlayerObject : LuaValue() {
         }
     }
 
-    private class GetVisibleBlocksFunction : ZeroArgFunction() {
-        override fun call() = visibleBlocks(null)
+    private class GetVisibleBlocksFunction : OneArgFunction() {
+        override fun call(distance: LuaValue) = visibleBlocks(null, distance)
     }
 
-    private class GetVisibleBlocksFromIdentifierFunction : OneArgFunction() {
-        override fun call(arg: LuaValue) =
-            visibleBlocks(setOfNotNull(Identifier.tryParse(arg.checkjstring())))
+    private class GetVisibleBlocksFromIdentifierFunction : TwoArgFunction() {
+        override fun call(arg: LuaValue, distance: LuaValue) =
+            visibleBlocks(setOfNotNull(Identifier.tryParse(arg.checkjstring())), distance)
     }
 
-    private class GetVisibleBlocksFromIdentifiersFunction : OneArgFunction() {
-        override fun call(arg: LuaValue): LuaValue {
+    private class GetVisibleBlocksFromIdentifiersFunction : TwoArgFunction() {
+        override fun call(arg: LuaValue, distance: LuaValue): LuaValue {
             val list = arg.checktable()
             val ids = buildSet {
                 for (i in 1..list.length()) {
                     Identifier.tryParse(list.get(i).checkjstring())?.let { add(it) }
                 }
             }
-            return visibleBlocks(ids)
+            return visibleBlocks(ids, distance)
         }
     }
 
@@ -640,13 +643,14 @@ class PlayerObject : LuaValue() {
 }
 
 // Sample the full sphere like mining.lua. A hit is valid only after GCD rounding.
-private fun visibleBlocks(ids: Set<Identifier>?): LuaTable {
+private fun visibleBlocks(ids: Set<Identifier>?, distance: LuaValue): LuaTable {
     val result = LuaTable()
     if (ids != null && ids.isEmpty()) return result
     val player = mc.player ?: return result
     val level = mc.level ?: return result
     val eye = player.eyePosition
-    val reach = player.blockInteractionRange()
+    val reach = distance.optdouble(player.blockInteractionRange()).coerceAtMost(128.0)
+    if (!reach.isFinite() || reach <= 0) return result
     val baseYaw = RotationManager.getCurrentYaw()
     val basePitch = RotationManager.getCurrentPitch()
     val anglesByPos = mutableMapOf<BlockPos, LuaTable?>()

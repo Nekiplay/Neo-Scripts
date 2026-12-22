@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.world
 
+import com.nekiplay.neoscripts.client.features.lua.objects.VisiblePoints
 import com.nekiplay.neoscripts.ClientMain
 import com.nekiplay.neoscripts.ClientMain.mc
 import com.nekiplay.neoscripts.client.features.lua.customArgs.FourArgFunction
@@ -171,6 +172,8 @@ class WorldObject : LuaValue() {
             put(LuaValue.valueOf("getOutlineBoxes"), GetOutlineBoxesFunction())
             put(LuaValue.valueOf("getBlocksInBox"), GetBlocksInBoxFunction())
             put(LuaValue.valueOf("getBlocksFromList"), GetBlocksFromListFunction())
+            put(LuaValue.valueOf("raycastVisiblePoints"), VisiblePoints(firstOnly = false))
+            put(LuaValue.valueOf("raycastFirstVisiblePoint"), VisiblePoints(firstOnly = true))
             put(LuaValue.valueOf("raycast"), RaycastFunction())
             put(LuaValue.valueOf("raycastFromRotation"), RaycastFromRotationFunction())
             put(LuaValue.valueOf("raycastToBlocksFromId"), RaycastToBlocksFunction())
