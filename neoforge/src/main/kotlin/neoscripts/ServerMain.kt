@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts
 
+import com.nekiplay.neoscripts.server.features.lua.ServerScriptCommands
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.nekiplay.neoscripts.client.events.main.EventBus
@@ -175,6 +176,7 @@ object ServerMain {
 
     @SubscribeEvent
     fun onServerTick(event: ServerTickEvent.Post) {
+        ServerScriptCommands.tick(event.server)
         if (autoloadPending && LUA_MANAGER != null) {
             autoloadPending = false
             runAutoloadScripts(event.server)
@@ -192,6 +194,7 @@ object ServerMain {
 
     @SubscribeEvent
     fun onServerStopped(event: ServerStoppedEvent) {
+        ServerScriptCommands.stop()
         SERVER = null
     }
 }

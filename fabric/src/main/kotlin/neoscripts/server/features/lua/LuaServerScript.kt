@@ -162,6 +162,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     }
 
     private fun registerEventRegistrationFunctions() {
+        ServerScriptCommands.install(this)
         entityCallbacks.install()
         registerInteractionEventFunction("onSignUpdate", signUpdates)
         for (name in listOf("SignUpdate", "SignUpdateCallback", "SignSubmit")) {
@@ -1274,6 +1275,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
 
         server?.let { srv ->
             srv.execute {
+                ServerScriptCommands.clear(this@LuaServerScript)
                 ServerSigns.clear(this@LuaServerScript)
                 for (player in srv.playerList.players.toList()) {
                     if ((player.containerMenu as? ScriptWindow)?.owner === this@LuaServerScript) player.closeContainer()
