@@ -9,9 +9,9 @@ import org.luaj.vm2.Varargs
 import org.luaj.vm2.lib.VarArgFunction
 
 /** One stable Lua identity for a single opening, even when Minecraft reuses a window ID. */
-internal class LuaContainer(menu: ScriptMenu) : LuaUserdata(Any()) {
-    private var current: ScriptMenu? = menu
-    private val id = menu.containerId
+internal class LuaContainer(menu: ScriptWindow) : LuaUserdata(Any()) {
+    private var current: ScriptWindow? = menu
+    private val id = menu.nativeMenu.containerId
     private val size = menu.size
     private val kind = menu.kind
     private val title = menu.title
@@ -20,7 +20,7 @@ internal class LuaContainer(menu: ScriptMenu) : LuaUserdata(Any()) {
         current = null
     }
 
-    private fun active(): ScriptMenu? {
+    private fun active(): ScriptWindow? {
         val menu = current ?: return null
         if (menu.owner.server?.isSameThread != true) throw LuaError("Use server.runTask for container access")
         return menu.takeIf { it.viewer.containerMenu === it }
@@ -34,6 +34,9 @@ internal class LuaContainer(menu: ScriptMenu) : LuaUserdata(Any()) {
         "type" -> valueOf(kind)
         "title" -> valueOf(title)
         "player" -> active()?.let { LuaEntity(it.viewer) } ?: NIL
+        "mode" -> (active() as? ScriptAnvil)?.let { valueOf(it.mode) } ?: NIL
+        "name" -> (active() as? ScriptAnvil)?.let { valueOf(ServerInventoryEvents.anvilName(it)) } ?: NIL
+        "cost" -> (active() as? ScriptAnvil)?.let { valueOf(it.cost) } ?: NIL
         "setItem", "getItem", "removeItem", "clear", "setCanTake", "canTake", "close", "isOpen" ->
             object : VarArgFunction() {
                 override fun invoke(args: Varargs): Varargs {
@@ -54,7 +57,7 @@ internal class LuaContainer(menu: ScriptMenu) : LuaUserdata(Any()) {
                     if (slot !in 0 until size) throw LuaError("Container slot must be in 0..${size - 1}")
                     when (name) {
                         "getItem" -> {
-                            val stack = menu.getSlot(slot).item
+                            val stack = menu.nativeMenu.getSlot(slot).item
                             return if (stack.isEmpty) NIL else LuaItemStack(stack.copy())
                         }
                         "setItem" -> menu.setEntry(slot, values.arg(2), values.arg(3))

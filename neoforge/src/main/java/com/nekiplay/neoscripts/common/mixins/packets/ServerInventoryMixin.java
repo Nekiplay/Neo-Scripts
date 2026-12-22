@@ -3,6 +3,7 @@ package com.nekiplay.neoscripts.common.mixins.packets;
 import com.nekiplay.neoscripts.server.features.lua.ServerInventoryEvents;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundRenameItemPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -17,6 +18,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ServerInventoryMixin {
     @Shadow public ServerPlayer player;
+
+    @Inject(method = "handleRenameItem", cancellable = true, at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/world/inventory/AnvilMenu;setItemName(Ljava/lang/String;)Z"))
+    private void neoScriptsRename(ServerboundRenameItemPacket packet, CallbackInfo ci) {
+        if (!ServerInventoryEvents.rename(player, packet.getName())) {
+            player.containerMenu.sendAllDataToRemote();
+            ci.cancel();
+        }
+    }
 
     // Vanilla has switched to the server thread and checked the menu and slot.
     @Inject(method = "handleContainerClick", cancellable = true, at = @At(value = "INVOKE",

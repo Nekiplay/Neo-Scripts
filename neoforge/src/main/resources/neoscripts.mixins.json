@@ -41,6 +41,7 @@
     "minecraft.item.MixinItem",
     "packets.ClientPacketListenerMixin",
     "packets.QuickCraftInvoker",
+    "packets.AnvilNameAccessor",
     "packets.ServerInventoryMixin",
     "packets.ServerPlayerActionMixin",
     "packets.ServerboundMovePlayerPacketAccessor",

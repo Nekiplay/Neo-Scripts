@@ -21,19 +21,20 @@ import org.luaj.vm2.LuaValue
 
 /** A private, temporary menu. Player items must never be deposited into it. */
 internal class ScriptMenu private constructor(
-    val owner: LuaServerScript,
-    val viewer: ServerPlayer,
+    override val owner: LuaServerScript,
+    override val viewer: ServerPlayer,
     id: Int,
     type: MenuType<*>,
-    val size: Int,
-    val kind: String,
-    val title: String,
+    override val size: Int,
+    override val kind: String,
+    override val title: String,
     private val defaultTake: Boolean
-) : AbstractContainerMenu(type, id) {
+) : AbstractContainerMenu(type, id), ScriptWindow {
+    override val nativeMenu get() = this
     private val contents = SimpleContainer(size)
     private val take = BooleanArray(size) { defaultTake }
-    val handle = LuaContainer(this)
-    var revision = 0
+    override val handle = LuaContainer(this)
+    override var revision = 0
         private set
 
     init {
@@ -46,55 +47,28 @@ internal class ScriptMenu private constructor(
         addStandardInventorySlots(viewer.inventory, 8, 18 + size / 9 * 18 + 13)
     }
 
-    fun canTake(index: Int) = take[index]
+    override fun canTake(index: Int) = take[index]
 
-    fun setCanTake(index: Int, allowed: Boolean) {
+    override fun setCanTake(index: Int, allowed: Boolean) {
         take[index] = allowed
     }
 
-    fun clearEntries() {
+    override fun clearEntries() {
         contents.clearContent()
         take.fill(defaultTake)
         revision++
         broadcastChanges()
     }
 
-    fun setEntry(index: Int, entry: LuaValue, count: LuaValue) {
-        val item = if (entry.istable()) entry.get("item").let { if (it.isnil()) entry.get("id") else it } else entry
-        val stack = when {
-            item.isnil() -> ItemStack.EMPTY
-            item is LuaItemStack -> item.stack.copy()
-            else -> {
-                val key = Identifier.tryParse(item.checkjstring()) ?: throw LuaError("Invalid item ID")
-                val holder = BuiltInRegistries.ITEM.get(key).orElseThrow { LuaError("Unknown item: $key") }
-                ItemStack(holder.value())
-            }
-        }
-        if (entry.istable()) {
-            if (!stack.isEmpty) {
-                stack.count = entry.get("count").optint(stack.count).coerceIn(1, stack.maxStackSize)
-                entry.get("name").toComponent()?.let { stack.set(DataComponents.CUSTOM_NAME, it) }
-                val lore = entry.get("lore")
-                if (!lore.isnil()) {
-                    val lines = lore.checktable()
-                    if (lines.length() > 256) throw LuaError("Menu lore exceeds 256 lines")
-                    val text = (1..lines.length()).map {
-                        lines.get(it).toComponent() ?: throw LuaError("Expected text in lore line $it")
-                    }
-                    stack.set(DataComponents.LORE, ItemLore(text, text))
-                }
-                val glow = entry.get("glow")
-                if (!glow.isnil()) stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, glow.checkboolean())
-            }
-        }
-        if (!stack.isEmpty && !count.isnil()) stack.count = count.checkint().coerceIn(1, stack.maxStackSize)
+    override fun setEntry(index: Int, entry: LuaValue, count: LuaValue) {
+        val stack = menuStack(entry, count)
         take[index] = if (entry.istable()) entry.get("allowTake").optboolean(defaultTake) else defaultTake
         contents.setItem(index, stack)
         revision++
         broadcastChanges()
     }
 
-    fun allows(index: Int, input: ContainerInput): Boolean {
+    override fun allows(index: Int, input: ContainerInput): Boolean {
         if (input == ContainerInput.QUICK_CRAFT || input == ContainerInput.PICKUP_ALL) return false
         if (index !in 0 until size) return input != ContainerInput.QUICK_MOVE
         return !contents.getItem(index).isEmpty && canTake(index) &&
@@ -129,6 +103,8 @@ internal class ScriptMenu private constructor(
         fun open(owner: LuaServerScript, player: ServerPlayer, options: LuaValue): LuaValue {
             options.checktable()
             val kind = options.get("type").optjstring("chest").lowercase()
+            val title = options.get("title").toComponent() ?: Component.literal("Menu")
+            if (kind == "anvil") return ScriptAnvil.open(owner, player, options, title)
             val (type, size) = when (kind) {
                 "chest" -> {
                     val rows = options.get("rows").optint(3)
@@ -140,7 +116,6 @@ internal class ScriptMenu private constructor(
                 "shulker" -> MenuType.SHULKER_BOX to 27
                 else -> throw LuaError("Unknown menu type")
             }
-            val title = options.get("title").toComponent() ?: Component.literal("Menu")
             val allowTake = options.get("allowTake").optboolean(false)
             var created: ScriptMenu? = null
             val result = player.openMenu(SimpleMenuProvider({ id, _, _ ->
@@ -150,4 +125,36 @@ internal class ScriptMenu private constructor(
             return if (result.isPresent && player.containerMenu === opened) opened.handle else LuaValue.NIL
         }
     }
+}
+
+internal fun menuStack(entry: LuaValue, count: LuaValue): ItemStack {
+    val item = if (entry.istable()) entry.get("item").let { if (it.isnil()) entry.get("id") else it } else entry
+    val stack = when {
+        item.isnil() -> ItemStack.EMPTY
+        item is LuaItemStack -> item.stack.copy()
+        else -> {
+            val key = Identifier.tryParse(item.checkjstring()) ?: throw LuaError("Invalid item ID")
+            val holder = BuiltInRegistries.ITEM.get(key).orElseThrow { LuaError("Unknown item: $key") }
+            ItemStack(holder.value())
+        }
+    }
+    if (entry.istable()) {
+        if (!stack.isEmpty) {
+            stack.count = entry.get("count").optint(stack.count).coerceIn(1, stack.maxStackSize)
+            entry.get("name").toComponent()?.let { stack.set(DataComponents.CUSTOM_NAME, it) }
+            val lore = entry.get("lore")
+            if (!lore.isnil()) {
+                val lines = lore.checktable()
+                if (lines.length() > 256) throw LuaError("Menu lore exceeds 256 lines")
+                val text = (1..lines.length()).map {
+                    lines.get(it).toComponent() ?: throw LuaError("Expected text in lore line $it")
+                }
+                stack.set(DataComponents.LORE, ItemLore(text, text))
+            }
+            val glow = entry.get("glow")
+            if (!glow.isnil()) stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, glow.checkboolean())
+        }
+    }
+    if (!stack.isEmpty && !count.isnil()) stack.count = count.checkint().coerceIn(1, stack.maxStackSize)
+    return stack
 }

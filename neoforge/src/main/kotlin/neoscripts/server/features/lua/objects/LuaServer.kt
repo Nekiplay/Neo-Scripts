@@ -2,6 +2,7 @@ package com.nekiplay.neoscripts.server.features.lua.objects
 
 import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
 import com.nekiplay.neoscripts.server.features.lua.ScriptMenu
+import com.nekiplay.neoscripts.server.features.lua.ScriptWindow
 import com.nekiplay.neoscripts.server.features.lua.ServerSigns
 import net.minecraft.server.level.ServerPlayer
 import org.luaj.vm2.LuaError
@@ -110,7 +111,7 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
 
     private inner class GetOpenContainer : OneArgFunction() {
         override fun call(target: LuaValue): LuaValue =
-            (onlinePlayer(target)?.containerMenu as? ScriptMenu)?.handle ?: NIL
+            (onlinePlayer(target)?.containerMenu as? ScriptWindow)?.handle ?: NIL
     }
 
     private inner class ExecutePlayerCommand : TwoArgFunction() {

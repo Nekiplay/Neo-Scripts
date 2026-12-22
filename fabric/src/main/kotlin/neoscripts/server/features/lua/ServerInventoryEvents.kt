@@ -1,5 +1,9 @@
 package com.nekiplay.neoscripts.server.features.lua
 
+import com.nekiplay.neoscripts.common.mixins.packets.AnvilNameAccessor
+import net.minecraft.core.component.DataComponents
+import net.minecraft.util.StringUtil
+import net.minecraft.world.inventory.AnvilMenu
 import com.nekiplay.neoscripts.ServerMain
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket
@@ -9,10 +13,12 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.enchantment.ItemEnchantments
 import org.luaj.vm2.LuaValue
 
 internal enum class InventoryEvent(val apiName: String) {
-    CLICK("SlotClick"), MOVE("ItemMove"), DROP("ItemDrop")
+    CLICK("SlotClick"), MOVE("ItemMove"), DROP("ItemDrop"),
+    RENAME("AnvilRename"), RESULT("AnvilResult"), ENCHANT("AnvilEnchant")
 }
 
 object ServerInventoryEvents {
@@ -26,7 +32,7 @@ object ServerInventoryEvents {
         ServerMain.LUA_MANAGER?.scripts?.values?.forEach { script ->
             if (player.containerMenu !== menu) return false
             if (script is LuaServerScript && !script.inventoryEvent(event, player) {
-                if (menu is ScriptMenu) it.set("container", menu.handle)
+                if (menu is ScriptWindow) it.set("container", menu.handle)
                 fill(it)
             }) allow = false
         }
@@ -62,10 +68,83 @@ object ServerInventoryEvents {
         }
     }
 
+    internal fun anvilName(menu: AnvilMenu): String =
+        (menu as AnvilNameAccessor).neoScriptsItemName() ?: ""
+
+    private fun LuaValue.anvilData(menu: AnvilMenu, name: String) {
+        set("name", name)
+        stack("item", menu.getSlot(0).item)
+        stack("material", menu.getSlot(1).item)
+    }
+
+    @JvmStatic
+    fun rename(player: ServerPlayer, rawName: String): Boolean {
+        val menu = player.containerMenu as? AnvilMenu ?: return true
+        val name = StringUtil.filterText(rawName)
+        if (name.length > 50 || !menu.getSlot(0).hasItem()) return false
+        val previous = anvilName(menu)
+        if (name == previous) return true
+        val revision = (menu as? ScriptWindow)?.revision
+        return dispatch(player, InventoryEvent.RENAME) {
+            it.set("action", "RENAME")
+            it.set("previousName", previous)
+            it.anvilData(menu, name)
+        } && (menu as? ScriptWindow)?.revision == revision
+    }
+
+    private fun ItemStack.anvilEnchantments() =
+        get(DataComponents.STORED_ENCHANTMENTS) ?: get(DataComponents.ENCHANTMENTS) ?: ItemEnchantments.EMPTY
+
+    private fun anvilResult(player: ServerPlayer, menu: AnvilMenu, slot: Int,
+                            input: ContainerInput, button: Int): Boolean {
+        val output = menu.getSlot(2)
+        if (!output.hasItem()) return true
+        val collect = input == ContainerInput.PICKUP_ALL && slot in menu.slots.indices &&
+            !menu.carried.isEmpty && menu.carried.count < menu.carried.maxStackSize &&
+            (!menu.getSlot(slot).hasItem() || !menu.getSlot(slot).mayPickup(player)) &&
+            AbstractContainerMenu.canItemQuickReplace(output, menu.carried, true) &&
+            menu.canTakeItemForPickAll(menu.carried, output)
+        if (!collect && (slot != 2 || input !in resultActions)) return true
+        val name = anvilName(menu)
+        val revision = (menu as? ScriptWindow)?.revision
+        val result = output.item
+        val before = menu.getSlot(0).item.anvilEnchantments()
+        val after = result.anvilEnchantments()
+        val book = menu.getSlot(1).item.get(DataComponents.STORED_ENCHANTMENTS)
+        fun notifyEvent(event: InventoryEvent): Boolean = dispatch(player, event) {
+            it.anvilData(menu, name)
+            it.set("slot", LuaValue.valueOf(2))
+            it.set("button", LuaValue.valueOf(button))
+            it.set("action", input.name)
+            it.set("cost", LuaValue.valueOf(menu.cost))
+            it.stack("result", result)
+            if (event == InventoryEvent.ENCHANT) {
+                it.stack("book", menu.getSlot(1).item)
+                val enchantments = LuaValue.tableOf()
+                val changes = LuaValue.tableOf()
+                for (key in after.keySet()) {
+                    val level = after.getLevel(key)
+                    enchantments.set(key.registeredName, LuaValue.valueOf(level))
+                    if (level > before.getLevel(key) && (book?.getLevel(key) ?: 0) > 0) {
+                        changes.set(key.registeredName, LuaValue.valueOf(level))
+                    }
+                }
+                it.set("enchantments", enchantments)
+                it.set("changes", changes)
+            }
+        } && (menu as? ScriptWindow)?.revision == revision
+        if (!notifyEvent(InventoryEvent.RESULT)) return false
+        if (book == null || book.keySet().none { after.getLevel(it) > before.getLevel(it) }) return true
+        return notifyEvent(InventoryEvent.ENCHANT)
+    }
+
+    private val resultActions = setOf(ContainerInput.PICKUP, ContainerInput.QUICK_MOVE,
+        ContainerInput.SWAP, ContainerInput.THROW)
+
     @JvmStatic
     fun click(player: ServerPlayer, packet: ServerboundContainerClickPacket): Boolean {
         val menu = player.containerMenu
-        val custom = menu as? ScriptMenu
+        val custom = menu as? ScriptWindow
         val revision = custom?.revision
         val slot = packet.slotNum().toInt()
         val button = packet.buttonNum().toInt()
@@ -83,6 +162,7 @@ object ServerInventoryEvents {
         }
         if (!allow || player.containerMenu !== menu) return false
         if (custom?.revision != revision) return false
+        if (menu is AnvilMenu && !anvilResult(player, menu, slot, input, button)) return false
         return when (input) {
             ContainerInput.THROW -> !carried.isEmpty || drop(player, input.name, slot, item, button == 1)
             ContainerInput.PICKUP -> when {

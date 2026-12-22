@@ -1275,7 +1275,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             srv.execute {
                 ServerSigns.clear(this@LuaServerScript)
                 for (player in srv.playerList.players.toList()) {
-                    if ((player.containerMenu as? ScriptMenu)?.owner === this@LuaServerScript) player.closeContainer()
+                    if ((player.containerMenu as? ScriptWindow)?.owner === this@LuaServerScript) player.closeContainer()
                 }
             }
         }
