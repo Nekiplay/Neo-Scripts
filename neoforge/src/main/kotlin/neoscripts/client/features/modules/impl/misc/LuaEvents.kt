@@ -196,16 +196,11 @@ object LuaEvents : ClientModule() {
 
                 val player = mc.player
 
-                val targetYaw = if (player != null && packet.relatives().contains(Relative.Y_ROT)) {
-                    player.yRot + packet.change.yRot()
-                } else {
-                    packet.change.yRot()
-                }
-
-                val targetPitch = if (player != null && packet.relatives().contains(Relative.X_ROT)) {
-                    player.xRot + packet.change.xRot()
-                } else {
-                    packet.change.xRot()
+                val correction = player?.let {
+                    SentRotation.current(it).correction(
+                        packet.change.yRot(), packet.change.xRot(),
+                        Relative.Y_ROT in packet.relatives(), Relative.X_ROT in packet.relatives()
+                    )
                 }
 
                 val targetX = if (player != null && packet.relatives().contains(Relative.X)) {
@@ -226,15 +221,13 @@ object LuaEvents : ClientModule() {
                     packet.change.position.z
                 }
 
-                val active = player?.let { SentRotation.current(it) }
-                val rotationChanged = active == null || targetYaw != active.yaw || targetPitch != active.pitch
                 val positionChanged = player == null || targetX != player.x || targetY != player.y || targetZ != player.z
 
                 LUA_MANAGER?.scripts?.values?.forEach { script ->
-                    if (rotationChanged) {
+                    if (correction != null) {
                         // Передаем целевой поворот, который пытается установить сервер
                         if (script is LuaClientScript)
-                        if (!script.onServerSideRotationEvent(targetYaw, targetPitch)) {
+                        if (!script.onServerSideRotationEvent(correction.yaw, correction.pitch)) {
                             rotationAllowed = false
                         }
                     }

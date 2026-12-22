@@ -24,6 +24,7 @@ import com.nekiplay.neoscripts.common.features.lua.objects.misc.ThreadLib
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.XaeroMinimap
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.http.HttpClientLib
 import com.nekiplay.neoscripts.client.features.lua.objects.modules.ModulesObject
+import com.nekiplay.neoscripts.client.features.lua.objects.player.GdcObject
 import com.nekiplay.neoscripts.client.features.lua.objects.player.PlayerObject
 import com.nekiplay.neoscripts.client.features.lua.objects.player.WindowObject
 import com.nekiplay.neoscripts.client.features.lua.objects.render.TwoRenderObject
@@ -1665,6 +1666,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
 
         val module: LuaValue = when (name.lowercase()) {
             "player" -> PlayerObject()
+            "gdc" -> GdcObject()
             "world" -> WorldObject()
             "modules" -> ModulesObject()
 

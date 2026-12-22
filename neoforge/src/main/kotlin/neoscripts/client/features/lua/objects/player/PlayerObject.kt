@@ -6,7 +6,6 @@ import com.nekiplay.neoscripts.client.sugar.getFormattedString
 import com.nekiplay.neoscripts.client.sugar.getScorebordLines
 import com.nekiplay.neoscripts.client.sugar.getTab
 import com.nekiplay.neoscripts.client.sugar.toEntity
-import com.nekiplay.neoscripts.client.utils.MathUtil
 import com.nekiplay.neoscripts.client.utils.PlayerUtils
 import com.nekiplay.neoscripts.client.utils.RaycastUtils
 import com.nekiplay.neoscripts.client.utils.RotationUtils
@@ -27,6 +26,12 @@ import net.minecraft.resources.Identifier
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.phys.Vec3
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaBlockState
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.core.LuaBlockPos
+import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.HitResult
+import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
 import org.luaj.vm2.lib.OneArgFunction
@@ -101,6 +106,9 @@ class PlayerObject : LuaValue() {
             put(LuaValue.valueOf("addToast"), AddToastFunction())
             put(LuaValue.valueOf("getBossBar"), GetBossBarFunction())
             put(LuaValue.valueOf("raycast"), RayCastFunction())
+            put(LuaValue.valueOf("getVisibleBlocks"), GetVisibleBlocksFunction())
+            put(LuaValue.valueOf("getVisibleBlocksFromIdentifier"), GetVisibleBlocksFromIdentifierFunction())
+            put(LuaValue.valueOf("getVisibleBlocksFromIdentifiers"), GetVisibleBlocksFromIdentifiersFunction())
             put(LuaValue.valueOf("raycastToEntity"), RayCastToEntityFunction())
             put(LuaValue.valueOf("raycastToBlocksFromId"), RayCastToBlocksFunction())
             put(LuaValue.valueOf("raycastToBlocksFromIdentifier"), RayCastToBlocksFromIdentifierFunction())
@@ -367,6 +375,27 @@ class PlayerObject : LuaValue() {
         }
     }
 
+    private class GetVisibleBlocksFunction : ZeroArgFunction() {
+        override fun call() = visibleBlocks(null)
+    }
+
+    private class GetVisibleBlocksFromIdentifierFunction : OneArgFunction() {
+        override fun call(arg: LuaValue) =
+            visibleBlocks(setOfNotNull(Identifier.tryParse(arg.checkjstring())))
+    }
+
+    private class GetVisibleBlocksFromIdentifiersFunction : OneArgFunction() {
+        override fun call(arg: LuaValue): LuaValue {
+            val list = arg.checktable()
+            val ids = buildSet {
+                for (i in 1..list.length()) {
+                    Identifier.tryParse(list.get(i).checkjstring())?.let { add(it) }
+                }
+            }
+            return visibleBlocks(ids)
+        }
+    }
+
     private class RayCastFunction : OneArgFunction() {
         override fun call(
             arg1: LuaValue?
@@ -457,15 +486,7 @@ class PlayerObject : LuaValue() {
             if (args.isnumber(1) && args.isnumber(2)) {
                 val player = mc.player
                 if (player != null) {
-                    // Ограничиваем yaw в диапазоне -180° до 180°
-                    var yaw = args.optdouble(1, 0.0)
-                    yaw %= 360f
-                    if (yaw > 180f) yaw -= 360f
-                    if (yaw < -180f) yaw += 360f
-
-                    // Ограничиваем pitch в диапазоне -90° до 90° (стандартные ограничения Minecraft)
-                    var pitch = args.optdouble(2, 0.0)
-                    pitch = pitch.coerceIn(-90.0, 90.0)
+                    val target = RotationTarget.server(args.checkdouble(1), args.checkdouble(2))
 
 
                     val movementCorrection = args.optboolean(3, true) ?: true
@@ -476,7 +497,7 @@ class PlayerObject : LuaValue() {
 
                     var priority = args.optint(5, 1)
 
-                    RotationManager.rotateTo(yaw.toFloat(), pitch.toFloat(), 1,  priority, movementCorrection, silentMovementCorrection)
+                    RotationManager.rotateTo(target.yaw, target.pitch, 1, priority, movementCorrection, silentMovementCorrection)
                     return TRUE
                 }
                 return FALSE
@@ -490,18 +511,9 @@ class PlayerObject : LuaValue() {
             if (arg1.isnumber() && arg2.isnumber()) {
                 val player = mc.player
                 if (player != null && mc.gui.screen() == null) {
-                    // Ограничиваем yaw в диапазоне -180° до 180°
-                    var yaw = arg1.tofloat()
-                    yaw %= 360f
-                    if (yaw > 180f) yaw -= 360f
-                    if (yaw < -180f) yaw += 360f
-
-                    // Ограничиваем pitch в диапазоне -90° до 90° (стандартные ограничения Minecraft)
-                    var pitch = arg2.tofloat()
-                    pitch = pitch.coerceIn(-90f, 90f)
-
-                    player.yRot = MathUtil.applyGCD(yaw, yaw)
-                    player.xRot = MathUtil.applyGCD(pitch, pitch)
+                    val target = RotationTarget.camera(arg1.tofloat(), arg2.tofloat())
+                    player.yRot = target.yaw
+                    player.xRot = target.pitch
                     return TRUE
                 }
                 return FALSE
@@ -625,4 +637,57 @@ class PlayerObject : LuaValue() {
     override fun type(): Int {
         return TUSERDATA
     }
+}
+
+// Sample the full sphere like mining.lua. A hit is valid only after GCD rounding.
+private fun visibleBlocks(ids: Set<Identifier>?): LuaTable {
+    val result = LuaTable()
+    if (ids != null && ids.isEmpty()) return result
+    val player = mc.player ?: return result
+    val level = mc.level ?: return result
+    val eye = player.eyePosition
+    val reach = player.blockInteractionRange()
+    val baseYaw = RotationManager.getCurrentYaw()
+    val basePitch = RotationManager.getCurrentPitch()
+    val anglesByPos = mutableMapOf<BlockPos, LuaTable?>()
+    val step = 1.37
+    val rows = kotlin.math.ceil(180 / step).toInt()
+    for (row in 0..rows) {
+        val target = 90f - 180f * row / rows
+        val pitch = RotationManager.fixedPitch(target, basePitch)
+        // Fewer rays near the poles keep the angular spacing approximately uniform.
+        val circumference = 360 * kotlin.math.cos(Math.toRadians(target.toDouble()))
+        val columns = kotlin.math.ceil(circumference / step).toInt().coerceAtLeast(1)
+        for (column in 0 until columns) {
+            // Center each interval so rounding cannot cross the +/-180 degree wrap.
+            val desired = baseYaw + (360f * (column + 0.5f) / columns - 180f)
+            val yaw = RotationManager.fixedYaw(desired, baseYaw)
+            val hit = RaycastUtils.findCrosshairTarget(player, eye, yaw, pitch, reach, reach)
+            if (hit !is BlockHitResult || hit.type != HitResult.Type.BLOCK) continue
+            val pos = hit.blockPos
+            if (pos !in anglesByPos) {
+                val state = level.getBlockState(pos)
+                val id = BuiltInRegistries.BLOCK.getKey(state.block)
+                if (ids != null && id !in ids) {
+                    anglesByPos[pos] = null
+                    continue
+                }
+                val angles = LuaTable()
+                anglesByPos[pos] = angles
+                val block = LuaTable()
+                block.set("pos", LuaBlockPos(pos))
+                block.set("identifier", LuaValue.valueOf(id.toString()))
+                block.set("state", LuaBlockState(state))
+                block.set("angles", angles)
+                result.set(result.length() + 1, block)
+            }
+            val angles = anglesByPos[pos] ?: continue
+            val point = LuaTable()
+            point.set("yaw", LuaValue.valueOf(yaw.toDouble()))
+            point.set("pitch", LuaValue.valueOf(pitch.toDouble()))
+            point.set("location", LuaVector3d(hit.location))
+            angles.set(angles.length() + 1, point)
+        }
+    }
+    return result
 }

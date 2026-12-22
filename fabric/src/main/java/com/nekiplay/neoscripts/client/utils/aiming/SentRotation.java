@@ -8,6 +8,19 @@ import java.lang.ref.WeakReference;
 public record SentRotation(float yaw, float pitch) {
     private record Snapshot(WeakReference<LocalPlayer> player, SentRotation rotation) {}
     private static volatile Snapshot last;
+    private static final double ANGLE_EPSILON = 1.0e-4;
+
+    /** Resolve both axes against one outgoing snapshot. A null result means no rotation change. */
+    public SentRotation correction(float packetYaw, float packetPitch, boolean relativeYaw, boolean relativePitch) {
+        double yawDelta = relativeYaw ? packetYaw : (double) packetYaw - yaw;
+        double pitchDelta = relativePitch ? packetPitch : (double) packetPitch - pitch;
+        if (Math.abs(Math.IEEEremainder(yawDelta, 360.0)) <= ANGLE_EPSILON
+                && Math.abs(pitchDelta) <= ANGLE_EPSILON) {
+            return null;
+        }
+        return new SentRotation(relativeYaw ? yaw + packetYaw : packetYaw,
+                relativePitch ? pitch + packetPitch : packetPitch);
+    }
 
     public static void record(LocalPlayer player, float yaw, float pitch) {
         if (Float.isFinite(yaw) && Float.isFinite(pitch)) {

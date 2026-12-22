@@ -60,6 +60,12 @@ object RotationManager {
     fun getCurrentPitch() = if (pitch.isNaN()) mc.player?.xRot ?: 0f else pitch
     fun getCurrentLastPitch() = if (lastPitch.isNaN()) mc.player?.xRotO ?: 0f  else lastPitch
 
+    internal fun fixedYaw(target: Float, base: Float = getCurrentYaw()) =
+        MathUtil.applyGCD(MathUtil.limitAngle(base, target, 180f), base)
+
+    internal fun fixedPitch(target: Float, base: Float = getCurrentPitch()) =
+        MathUtil.applyGCD(target, base).coerceIn(-90f, 90f)
+
     fun rotateTo(yaw : Float, pitch : Float, ticks : Int = 0, priority : Int = 0, correction: Boolean = true, silentCorrection: Boolean = false) {
         Rotations.moveFix = correction
         Rotations.moveFixSilent = silentCorrection
@@ -70,8 +76,8 @@ object RotationManager {
         if (priority >= currentPriority) {
             if (yaw.isNaN() && pitch.isNaN()) resetRotate(priority)
             else {
-                val fixedYaw = MathUtil.applyGCD(MathUtil.limitAngle(getCurrentYaw(), yaw, 180F), getCurrentYaw())
-                val fixedPitch = MathUtil.applyGCD(pitch, getCurrentPitch()).coerceIn(-90F, 90F)
+                val fixedYaw = fixedYaw(yaw)
+                val fixedPitch = fixedPitch(pitch)
 
                 this.yaw = fixedYaw
                 this.pitch = fixedPitch
