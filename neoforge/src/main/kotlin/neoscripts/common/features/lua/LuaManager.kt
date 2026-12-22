@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.common.features.lua
 
+import com.nekiplay.neoscripts.ServerMain
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.client.features.lua.objects.render.TwoRenderObject
 import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
@@ -153,10 +154,9 @@ class LuaManager(val configDir: File?) {
                 val script = CommonLuaScript(scriptName, this)
                 executeScript(file, script)
                 executed++
-                println("Autostart script \"${file.name}\" executed successfully")
+                ServerMain.LOGGER?.info("Executed autostart script $file")
             } catch (e: Exception) {
-                println("Error executing autostart script \"${file.name}\": " + e.message)
-                e.printStackTrace()
+                ServerMain.LOGGER?.error("Failed to execute autostart script $file", e)
             }
         }
         return executed

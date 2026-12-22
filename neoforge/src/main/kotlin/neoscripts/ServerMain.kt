@@ -103,24 +103,6 @@ object ServerMain {
 
         registerInbuilt()
 
-        // Общие скрипты автозапуска сервера и клиента:
-        // <папка игры>/neoscripts/autostart/*.lua — выполняются как
-        // CommonLuaScript (только общие библиотеки), до заморозки реестров,
-        // поэтому могут регистрировать предметы/блоки как обычный мод.
-        val autostartDir = NeoPlatform.gameDir.resolve(MOD_ID).resolve("autostart")
-        Files.createDirectories(autostartDir)
-        LUA_MANAGER_COMMON = LuaManager(autostartDir.toFile())
-
-        // Динамическая регистрация блоков/предметов разрешена ТОЛЬКО здесь —
-        // на старте игры при загрузке autoload-скриптов. В рантайме (/slua) — запрещена.
-        DynamicContent.withStartupRegistration {
-            LUA_MANAGER_COMMON?.runAutostartScripts(autostartDir.toFile())
-
-            // Креативная вкладка "Neo Scripts" — создается ПОСЛЕ всех Autoload-скриптов,
-            // чтобы иконка и displayItems сразу видели все зарегистрированные предметы.
-            DynamicCreativeTab.register()
-        }
-
         val classes = HashSet<Class<*>>()
 
         ClassGraph()
@@ -143,6 +125,22 @@ object ServerMain {
             }
 
         EventBus.init(classes)
+    }
+
+    fun registerStartupContent() {
+        val autostartDir = NeoPlatform.gameDir.resolve(MOD_ID).resolve("autostart")
+        Files.createDirectories(autostartDir)
+        LUA_MANAGER_COMMON = LuaManager(autostartDir.toFile())
+
+        // Динамическая регистрация блоков/предметов разрешена ТОЛЬКО здесь —
+        // на старте игры при загрузке autoload-скриптов. В рантайме (/slua) — запрещена.
+        DynamicContent.withStartupRegistration {
+            LUA_MANAGER_COMMON?.runAutostartScripts(autostartDir.toFile())
+
+            // Креативная вкладка "Neo Scripts" — создается ПОСЛЕ всех Autoload-скриптов,
+            // чтобы иконка и displayItems сразу видели все зарегистрированные предметы.
+            DynamicCreativeTab.register()
+        }
     }
 
     @SubscribeEvent

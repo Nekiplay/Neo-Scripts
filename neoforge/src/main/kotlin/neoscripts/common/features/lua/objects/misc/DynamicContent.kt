@@ -43,7 +43,6 @@ import net.minecraft.world.inventory.MenuType
 import net.minecraft.world.level.block.entity.BlockEntityType
 import com.nekiplay.neoscripts.common.util.NeoPlatform
 import java.io.File
-import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -68,7 +67,7 @@ object DynamicContent {
 
     /**
      * Регистрация блоков/предметов разрешена только на старте игры — во время
-     * выполнения autoload-скриптов (ServerMain.onInitialize). В рантайме
+     * выполнения autoload-скриптов (ServerMain.registerStartupContent). В рантайме
      * (/slua и т.п.) регистрация запрещена.
      */
     @Volatile
@@ -86,9 +85,11 @@ object DynamicContent {
         }
     }
 
-    /** Регистрация значения в ванильный реестр на старте (с разморозкой реестра). */
     fun <T : Any> registerDuringStartup(registry: Registry<T>, key: ResourceKey<T>, value: T) {
-        registerWithFreezeFallback(registry) { Registry.register(registry, key, value) }
+        check(startupRegistrationOpen) {
+            "content.* registration is only allowed during startup autoload scripts"
+        }
+        Registry.register(registry, key, value)
     }
 
     // Путь к файлу текстуры по id предмета/блока
@@ -420,17 +421,14 @@ object DynamicContent {
         val trimmed = modelId.trim()
         if (trimmed.isEmpty()) return
 
-        // 1. Путь к файлу JSON? — проверяем File и gameDir-relative путь
-        val isJsonPath = trimmed.endsWith(".json", ignoreCase = true)
+        // A resource ID such as minecraft:item/generated is not a Windows path.
+        // Check absolute paths first so drive letters still work.
         val directFile = File(trimmed)
-        val gameDirFile = NeoPlatform.gameDir.resolve(trimmed).toFile()
-
-        val fileToRead: File? = when {
-            isJsonPath && directFile.exists() && directFile.isFile -> directFile
-            isJsonPath && gameDirFile.exists() && gameDirFile.isFile -> gameDirFile
-            !isJsonPath && directFile.exists() && directFile.isFile -> directFile
-            !isJsonPath && gameDirFile.exists() && gameDirFile.isFile -> gameDirFile
-            else -> null
+        val fileToRead = when {
+            directFile.isAbsolute -> directFile.takeIf { it.isFile }
+            ':' in trimmed -> null
+            directFile.isFile -> directFile
+            else -> File(NeoPlatform.gameDir.toFile(), trimmed).takeIf { it.isFile }
         }
 
         if (fileToRead != null) {
@@ -446,25 +444,14 @@ object DynamicContent {
             }
         }
 
-        // 2. Identifier модели (например "minecraft:block/cube_all" или "minecraft:diamond_block")
-        //    Короткая запись без '/' (например "minecraft:diamond_block") будет развёрнута в паке
-        try {
-            // Валидация: либо содержит ":"/"/", либо считаем как path без namespace
-            if (trimmed.contains(":") || trimmed.contains("/")) {
-                // Если содержит '/', парсим как есть; если только ':', парсим как short id
-                Identifier.parse(trimmed)
-            } else {
-                // Без namespace — считаем minecraft:path
-                Identifier.parse("minecraft:$trimmed")
-                modelOverrides[rawId] = "minecraft:$trimmed"
-                return
-            }
-            modelOverrides[rawId] = trimmed
-            modelData.remove(rawId)
-            modelFilePath.remove(rawId)
-        } catch (e: Exception) {
+        val id = Identifier.tryParse(trimmed)
+        if (id == null) {
             ClientMain.LOGGER?.warn("[Neo Scripts] Invalid model id for $rawId: $trimmed")
+            return
         }
+        modelOverrides[rawId] = id.toString()
+        modelData.remove(rawId)
+        modelFilePath.remove(rawId)
     }
 
     /**
@@ -538,41 +525,6 @@ object DynamicContent {
         }
     }
 
-    private fun setFrozen(frozen: Boolean) {
-        val registries = listOf(
-            BuiltInRegistries.BLOCK,
-            BuiltInRegistries.ITEM,
-            BuiltInRegistries.BLOCK_ENTITY_TYPE,
-            BuiltInRegistries.MENU,
-            BuiltInRegistries.CREATIVE_MODE_TAB
-        )
-        for (registry in registries) {
-            try {
-                var cls: Class<*>? = registry.javaClass
-                var done = false
-                while (cls != null && !done) {
-                    val field = cls.declaredFields.firstOrNull {
-                        it.type == Boolean::class.javaPrimitiveType &&
-                            !Modifier.isStatic(it.modifiers) &&
-                            (it.name == "frozen" || it.name == "locked")
-                    }
-                    if (field != null) {
-                        field.isAccessible = true
-                        field.setBoolean(registry, frozen)
-                        done = true
-                    } else {
-                        cls = cls.superclass
-                    }
-                }
-                if (!done) {
-                    ClientMain.LOGGER?.warn("[Neo Scripts] Frozen flag field not found for registry $registry")
-                }
-            } catch (e: Exception) {
-                ClientMain.LOGGER?.error("[Neo Scripts] Failed to set frozen=$frozen for registry $registry", e)
-            }
-        }
-    }
-
     fun isRegistered(type: String, rawId: String): Boolean {
         return knownIds.contains("$type:$rawId")
     }
@@ -581,14 +533,6 @@ object DynamicContent {
     fun isBlockRegistered(rawId: String): Boolean = knownIds.contains("block:$rawId")
     fun isItemRegistered(rawId: String): Boolean = knownIds.contains("item:$rawId")
 
-    /**
-     * Регистрирует предмет по паттерну Fabric API:
-     * ResourceKey.create + Properties.setId(key) + Registry.register.
-     * Работает напрямую из скриптов автозапуска (onInitialize, реестр ещё не
-     * заморожен). Если реестр уже заморожен (запуск через /slua в рантайме) —
-     * временно размораживает через рефлексию и регистрирует всё равно.
-     * Возвращает зарегистрированный Item или null.
-     */
     fun registerItem(rawId: String, settings: LuaContentSettings? = null): Item? {
         return try {
             val id = Identifier.parse(rawId)
@@ -614,7 +558,7 @@ object DynamicContent {
                 Item(props)
             }
 
-            registerWithFreezeFallback(BuiltInRegistries.ITEM as Registry<Item>) { Registry.register(BuiltInRegistries.ITEM, key, item) }
+            registerDuringStartup(BuiltInRegistries.ITEM, key, item)
             knownIds.add("item:$rawId")
             storeFuel(rawId, settings)
             storeCompostable(rawId, settings, item)
@@ -667,7 +611,7 @@ object DynamicContent {
                 }
             }
 
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK as Registry<Block>) { Registry.register(BuiltInRegistries.BLOCK, key, block) }
+            registerDuringStartup(BuiltInRegistries.BLOCK, key, block)
             knownIds.add("block:$rawId")
             ClientMain.LOGGER?.info("[Neo Scripts] Registered dynamic block $rawId${if (boxes != null) " shapeBoxes=${boxes.size}" else ""}")
             block
@@ -727,18 +671,18 @@ object DynamicContent {
 
             val block = DynamicContainerBlock(props, rawId)
 
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK as Registry<Block>) { Registry.register(BuiltInRegistries.BLOCK, key, block) }
+            registerDuringStartup(BuiltInRegistries.BLOCK, key, block)
             knownIds.add("block:$rawId")
 
             // BlockEntityType (26.2: direct constructor, no Builder)
             val beType: BlockEntityType<DynamicContainerBlockEntity> = BlockEntityType({ pos, state -> DynamicContainerBlockEntity(pos, state) }, setOf(block))
             val beKey = ResourceKey.create(Registries.BLOCK_ENTITY_TYPE, id)
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK_ENTITY_TYPE as Registry<BlockEntityType<*>>) { Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, beKey, beType) }
+            registerDuringStartup(BuiltInRegistries.BLOCK_ENTITY_TYPE, beKey, beType)
 
             // MenuType — per blockId
             val menuType = MenuType({ syncId, inv -> DynamicContainerMenu.clientFactory(rawId)(syncId, inv) }, FeatureFlagSet.of())
             val menuKey = ResourceKey.create(Registries.MENU, id)
-            registerWithFreezeFallback(BuiltInRegistries.MENU as Registry<MenuType<*>>) { Registry.register(BuiltInRegistries.MENU, menuKey, menuType) }
+            registerDuringStartup(BuiltInRegistries.MENU, menuKey, menuType)
 
             DynamicContainers.register(rawId, cSize, cTitle, cSlots, cTexture, block, beType, menuType)
 
@@ -788,14 +732,14 @@ object DynamicContent {
             val props = settings?.applyTo(BlockBehaviour.Properties.of())?.setId(key) ?: BlockBehaviour.Properties.of().setId(key)
             val block = DynamicWorkstationBlock(props, rawId)
 
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK as Registry<Block>) { Registry.register(BuiltInRegistries.BLOCK, key, block) }
+            registerDuringStartup(BuiltInRegistries.BLOCK, key, block)
             knownIds.add("block:$rawId")
 
             val wType = settings?.workstationType ?: "crafting"
             val wSlots = settings?.containerSlots // reuse containerSlots for workstation custom positions
             val menuType: MenuType<*> = MenuType({ syncId, inv -> DynamicWorkstationMenu.clientFactory(rawId)(syncId, inv) }, FeatureFlagSet.of())
             val menuKey = ResourceKey.create(Registries.MENU, id)
-            registerWithFreezeFallback(BuiltInRegistries.MENU as Registry<MenuType<*>>) { Registry.register(BuiltInRegistries.MENU, menuKey, menuType) }
+            registerDuringStartup(BuiltInRegistries.MENU, menuKey, menuType)
 
             DynamicWorkstations.register(rawId, title, texture, wType, wSlots, block, menuType)
 
@@ -856,7 +800,7 @@ object DynamicContent {
             val block: Block = if (customName != null) {
                 object : SlabBlock(props) { override fun getName() = customName }
             } else SlabBlock(props)
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK as Registry<Block>) { Registry.register(BuiltInRegistries.BLOCK, key, block) }
+            registerDuringStartup(BuiltInRegistries.BLOCK, key, block)
             knownIds.add("block:$rawId")
             blockTypes[rawId] = "slab"
             ClientMain.LOGGER?.info("[Neo Scripts] Registered dynamic slab $rawId")
@@ -898,7 +842,7 @@ object DynamicContent {
             val block: Block = if (customName != null) {
                 object : StairBlock(baseState, props) { override fun getName() = customName }
             } else StairBlock(baseState, props)
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK as Registry<Block>) { Registry.register(BuiltInRegistries.BLOCK, key, block) }
+            registerDuringStartup(BuiltInRegistries.BLOCK, key, block)
             knownIds.add("block:$rawId")
             blockTypes[rawId] = "stairs"
             stairsBase[rawId] = baseIdStr
@@ -932,7 +876,7 @@ object DynamicContent {
             val block: Block = if (customName != null) {
                 object : DoorBlock(setType, props) { override fun getName() = customName }
             } else DoorBlock(setType, props)
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK as Registry<Block>) { Registry.register(BuiltInRegistries.BLOCK, key, block) }
+            registerDuringStartup(BuiltInRegistries.BLOCK, key, block)
             knownIds.add("block:$rawId")
             blockTypes[rawId] = "door"
             if (blockSetTypeName != null) doorBlockSetType[rawId] = blockSetTypeName
@@ -966,7 +910,7 @@ object DynamicContent {
             val block: Block = if (customName != null) {
                 object : TrapDoorBlock(setType, props) { override fun getName() = customName }
             } else TrapDoorBlock(setType, props)
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK as Registry<Block>) { Registry.register(BuiltInRegistries.BLOCK, key, block) }
+            registerDuringStartup(BuiltInRegistries.BLOCK, key, block)
             knownIds.add("block:$rawId")
             blockTypes[rawId] = "trapdoor"
             if (blockSetTypeName != null) doorBlockSetType[rawId] = blockSetTypeName
@@ -999,7 +943,7 @@ object DynamicContent {
             val block: Block = if (customName != null) {
                 object : FenceBlock(props) { override fun getName() = customName }
             } else FenceBlock(props)
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK as Registry<Block>) { Registry.register(BuiltInRegistries.BLOCK, key, block) }
+            registerDuringStartup(BuiltInRegistries.BLOCK, key, block)
             knownIds.add("block:$rawId")
             blockTypes[rawId] = "fence"
             ClientMain.LOGGER?.info("[Neo Scripts] Registered dynamic fence $rawId")
@@ -1051,7 +995,7 @@ object DynamicContent {
             } else {
                 Item(props)
             }
-            registerWithFreezeFallback(BuiltInRegistries.ITEM as Registry<Item>) { Registry.register(BuiltInRegistries.ITEM, key, item) }
+            registerDuringStartup(BuiltInRegistries.ITEM, key, item)
             knownIds.add("item:$rawId")
             ClientMain.LOGGER?.info("[Neo Scripts] Registered dynamic food $rawId")
             item
@@ -1087,7 +1031,7 @@ object DynamicContent {
             } else {
                 Item(props)
             }
-            registerWithFreezeFallback(BuiltInRegistries.ITEM as Registry<Item>) { Registry.register(BuiltInRegistries.ITEM, key, item) }
+            registerDuringStartup(BuiltInRegistries.ITEM, key, item)
             knownIds.add("item:$rawId")
             ClientMain.LOGGER?.info("[Neo Scripts] Registered dynamic drink $rawId")
             item
@@ -1125,7 +1069,7 @@ object DynamicContent {
                 BlockItem(block, props)
             }
 
-            registerWithFreezeFallback(BuiltInRegistries.ITEM as Registry<Item>) { Registry.register(BuiltInRegistries.ITEM, key, item) }
+            registerDuringStartup(BuiltInRegistries.ITEM, key, item)
             knownIds.add("item:$rawId")
             ClientMain.LOGGER?.info("[Neo Scripts] Registered dynamic block item $rawId")
             item
@@ -1194,36 +1138,13 @@ object DynamicContent {
             } else {
                 Item(props)
             }
-            registerWithFreezeFallback(BuiltInRegistries.ITEM as Registry<Item>) { Registry.register(BuiltInRegistries.ITEM, key, item) }
+            registerDuringStartup(BuiltInRegistries.ITEM, key, item)
             knownIds.add("item:$rawId")
             ClientMain.LOGGER?.info("[Neo Scripts] Registered dynamic tool $rawId type=$type")
             item
         } catch (e: Exception) {
             ClientMain.LOGGER?.error("[Neo Scripts] Failed to register dynamic tool $rawId", e)
             null
-        }
-    }
-
-    /**
-     * Пытается зарегистрировать напрямую; если реестр уже заморожен —
-     * размораживает его через рефлексию и повторяет попытку.
-     *
-     * Разрешено только в окне [withStartupRegistration] (загрузка autoload-скриптов
-     * при старте игры). В рантайме регистрация блоков/предметов запрещена.
-     */
-    private inline fun registerWithFreezeFallback(registry: Registry<*>, crossinline action: () -> Unit) {
-        check(startupRegistrationOpen) {
-            "content.* registration is only allowed during startup autoload scripts"
-        }
-        try {
-            action()
-        } catch (e: IllegalStateException) {
-            setFrozen(false)
-            try {
-                action()
-            } finally {
-                setFrozen(true)
-            }
         }
     }
 }

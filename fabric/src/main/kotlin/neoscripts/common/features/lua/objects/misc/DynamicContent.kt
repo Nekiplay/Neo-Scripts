@@ -407,17 +407,14 @@ object DynamicContent {
         val trimmed = modelId.trim()
         if (trimmed.isEmpty()) return
 
-        // 1. Путь к файлу JSON? — проверяем File и gameDir-relative путь
-        val isJsonPath = trimmed.endsWith(".json", ignoreCase = true)
+        // A resource ID such as minecraft:item/generated is not a Windows path.
+        // Check absolute paths first so drive letters still work.
         val directFile = File(trimmed)
-        val gameDirFile = FabricLoader.getInstance().gameDir.resolve(trimmed).toFile()
-
-        val fileToRead: File? = when {
-            isJsonPath && directFile.exists() && directFile.isFile -> directFile
-            isJsonPath && gameDirFile.exists() && gameDirFile.isFile -> gameDirFile
-            !isJsonPath && directFile.exists() && directFile.isFile -> directFile
-            !isJsonPath && gameDirFile.exists() && gameDirFile.isFile -> gameDirFile
-            else -> null
+        val fileToRead = when {
+            directFile.isAbsolute -> directFile.takeIf { it.isFile }
+            ':' in trimmed -> null
+            directFile.isFile -> directFile
+            else -> File(FabricLoader.getInstance().gameDir.toFile(), trimmed).takeIf { it.isFile }
         }
 
         if (fileToRead != null) {
@@ -433,25 +430,14 @@ object DynamicContent {
             }
         }
 
-        // 2. Identifier модели (например "minecraft:block/cube_all" или "minecraft:diamond_block")
-        //    Короткая запись без '/' (например "minecraft:diamond_block") будет развёрнута в паке
-        try {
-            // Валидация: либо содержит ":"/"/", либо считаем как path без namespace
-            if (trimmed.contains(":") || trimmed.contains("/")) {
-                // Если содержит '/', парсим как есть; если только ':', парсим как short id
-                Identifier.parse(trimmed)
-            } else {
-                // Без namespace — считаем minecraft:path
-                Identifier.parse("minecraft:$trimmed")
-                modelOverrides[rawId] = "minecraft:$trimmed"
-                return
-            }
-            modelOverrides[rawId] = trimmed
-            modelData.remove(rawId)
-            modelFilePath.remove(rawId)
-        } catch (e: Exception) {
+        val id = Identifier.tryParse(trimmed)
+        if (id == null) {
             ClientMain.LOGGER?.warn("[Neo Scripts] Invalid model id for $rawId: $trimmed")
+            return
         }
+        modelOverrides[rawId] = id.toString()
+        modelData.remove(rawId)
+        modelFilePath.remove(rawId)
     }
 
     /**

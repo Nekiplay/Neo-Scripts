@@ -64,8 +64,6 @@ object DynamicCreativeTab {
             }
             .build()
 
-        // Регистрация только на старте игры (в окне withStartupRegistration),
-        // реестры в 26.2 к этому моменту уже заморожены.
         DynamicContent.registerDuringStartup(BuiltInRegistries.CREATIVE_MODE_TAB, TAB_KEY, TAB)
         ServerMain.LOGGER?.info("[Neo Scripts] Registered creative tab $TAB_KEY")
     }
