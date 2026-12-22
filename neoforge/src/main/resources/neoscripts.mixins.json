@@ -44,6 +44,7 @@
     "renderer.BlockEntityRenderStateAccessor"
   ],
   "client": [
+    "EntityClickMixin",
     "FrustumInvoker",
     "NativeImageAccessor",
     "SpriteContentsAccessor",

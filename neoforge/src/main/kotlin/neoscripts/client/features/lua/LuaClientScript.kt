@@ -99,6 +99,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     private val useBlockCallbacks = ArrayList<LuaValue>()
     private val attackBlockCallbacks = ArrayList<LuaValue>()
     private val useEntityCallbacks = ArrayList<LuaValue>()
+    internal val entityCallbacks = EntityCallbacks(this)
     private val attackEntityCallbacks = ArrayList<LuaValue>()
     private val imguiRenderCallbacks = ArrayList<LuaValue>()
     private val imguiInitCallbacks = ArrayList<LuaValue>()
@@ -183,6 +184,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     }
 
     private fun registerEventRegistrationFunctions() {
+        entityCallbacks.install()
         scriptGlobals.set("registerUnloadCallback", object : OneArgFunction() {
             override fun call(callback: LuaValue): LuaValue {
                 if (!callback.isfunction()) return FALSE
@@ -1929,6 +1931,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             useBlockCallbacks.clear()
             attackBlockCallbacks.clear()
             useEntityCallbacks.clear()
+            entityCallbacks.clear()
             attackEntityCallbacks.clear()
             clientTickCallbacks.clear()
             clientPreTickCallbacks.clear()

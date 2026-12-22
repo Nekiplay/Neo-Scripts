@@ -7,6 +7,7 @@ import com.nekiplay.neoscripts.client.events.MouseButtonEvent
 import com.nekiplay.neoscripts.client.events.PacketEvent
 import com.nekiplay.neoscripts.client.events.main.Callback
 import com.nekiplay.neoscripts.client.events.player.AddItemInventoryEvent
+import com.nekiplay.neoscripts.client.features.lua.ClientEntityEvents
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaBlockState
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.core.LuaBlockPos
@@ -256,6 +257,7 @@ object LuaEvents : ClientModule() {
         // поэтому его регистрация покрывает обе стороны — дубль в Client не нужен и давал 4x вызовов в одиночке)
         registerPacketReceiver()
         ClientTickEvents.END_CLIENT_TICK.register { _ ->
+            ClientEntityEvents.tick()
                 LUA_MANAGER?.scripts?.values?.forEach { script ->
                     try {
                         if (script is LuaClientScript)
