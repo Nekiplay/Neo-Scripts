@@ -3,6 +3,7 @@ package com.nekiplay.neoscripts.common.features.lua
 import com.nekiplay.neoscripts.ServerMain
 import com.nekiplay.neoscripts.server.features.lua.objects.ServerWorldObject
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.core.LuaVector3d
@@ -49,6 +50,15 @@ internal class EntityCallbacks(private val script: Script, private val serverSid
 
     fun clear() = events.forEach { it.listeners.clear() }
 
+    fun allowMove(entity: Entity, from: Vec3, to: Vec3): Boolean {
+        if (move.listeners.isEmpty()) return true
+        return fire(move, entity) {
+            if (entity is ServerPlayer) it.set("player", it.get("entity"))
+            it.set("from", LuaVector3d(from))
+            it.set("to", LuaVector3d(to))
+        }
+    }
+
     fun fire(event: Event, entity: Entity, fill: (LuaTable) -> Unit): Boolean {
         if (event.listeners.isEmpty()) return true
         var allow = true
@@ -73,6 +83,8 @@ internal class EntityStateTracker {
     private class State {
         var seen = false
         var position: Vec3? = null
+        var packetTarget: Vec3? = null
+        var level: ServerLevel? = null
         var items: Array<ItemStack>? = null
         var effects: Map<String, Effect>? = null
     }
@@ -82,6 +94,10 @@ internal class EntityStateTracker {
     private val slots = EquipmentSlot.values()
 
     fun clear() = states.clear()
+
+    fun notePlayerTarget(player: ServerPlayer, target: Vec3) {
+        states[player]?.packetTarget = target
+    }
 
     fun tick(scripts: List<EntityCallbacks>, snapshot: () -> List<Entity>) {
         val moves = scripts.filter { it.move.listeners.isNotEmpty() }
@@ -96,13 +112,24 @@ internal class EntityStateTracker {
             if (entity.isRemoved || (moves.isEmpty() && entity !is LivingEntity)) continue
             val state = states.getOrPut(entity) { State() }
             state.seen = true
-            val old = state.position
+            val level = entity.level() as? ServerLevel
+            val old = if (level === state.level) state.position else null
+            state.level = level
             val pos = entity.position()
+            // Normal player packets already ran the cancellable event before movement.
+            val alreadyChecked = state.packetTarget == pos
+            state.packetTarget = null
             state.position = if (moves.isEmpty()) null else pos
-            if (old != null && old != pos) {
-                for (script in moves) script.fire(script.move, entity) {
-                    it.set("from", LuaVector3d(old))
-                    it.set("to", LuaVector3d(pos))
+            if (old != null && old != pos && !alreadyChecked) {
+                var allow = true
+                for (script in moves) {
+                    if (!script.allowMove(entity, old, pos)) allow = false
+                }
+                if (!allow && level != null && level === entity.level() && !entity.isRemoved && entity.position() == pos) {
+                    if (entity.isPassenger) entity.stopRiding()
+                    entity.setDeltaMovement(Vec3.ZERO)
+                    entity.teleportTo(old.x, old.y, old.z)
+                    state.position = entity.position()
                 }
             }
             if (entity !is LivingEntity) continue

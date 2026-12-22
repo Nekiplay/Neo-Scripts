@@ -100,6 +100,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     private val breakBlockAfterCallbacks = ArrayList<LuaValue>()
     private val breakBlockCancelCallbacks = ArrayList<LuaValue>()
     internal val entityCallbacks = EntityCallbacks(this, serverSide = true)
+    private val signUpdates = ArrayList<LuaValue>()
     private val inventoryCallbacks = InventoryEvent.entries.associateWith { ArrayList<LuaValue>() }
     private val attackEntityCallbacks = ArrayList<LuaValue>()
     private val useEntityCallbacks = ArrayList<LuaValue>()
@@ -161,6 +162,11 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
 
     private fun registerEventRegistrationFunctions() {
         entityCallbacks.install()
+        registerInteractionEventFunction("onSignUpdate", signUpdates)
+        for (name in listOf("SignUpdate", "SignUpdateCallback", "SignSubmit")) {
+            registerInteractionEventFunction("register$name", signUpdates)
+            unregisterInteractionEventFunction("unregister$name", signUpdates)
+        }
         for ((event, callbacks) in inventoryCallbacks) {
             val name = event.apiName
             registerInteractionEventFunction("on$name", callbacks)
@@ -884,6 +890,17 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         }
     }
 
+    internal fun signUpdate(player: ServerPlayer, id: Int, tag: LuaValue, lines: List<String>) {
+        val callbacks = synchronized(callbacksLock) { signUpdates.toTypedArray() }
+        val data = baseEventTable(player, player.level(), null)
+        val text = LuaValue.tableOf()
+        lines.forEachIndexed { index, line -> text.set(index + 1, LuaValue.valueOf(line)) }
+        data.set("lines", text)
+        data.set("id", LuaValue.valueOf(id))
+        data.set("tag", tag)
+        invokeNotify(callbacks, data)
+    }
+
     internal fun inventoryEvent(event: InventoryEvent, player: ServerPlayer, fill: (LuaValue) -> Unit): Boolean {
         val callbacks = synchronized(callbacksLock) {
             val list = inventoryCallbacks.getValue(event)
@@ -1256,6 +1273,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
 
         server?.let { srv ->
             srv.execute {
+                ServerSigns.clear(this@LuaServerScript)
                 for (player in srv.playerList.players.toList()) {
                     if ((player.containerMenu as? ScriptMenu)?.owner === this@LuaServerScript) player.closeContainer()
                 }
@@ -1272,6 +1290,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             breakBlockAfterCallbacks.clear()
             breakBlockCancelCallbacks.clear()
             entityCallbacks.clear()
+            signUpdates.clear()
             inventoryCallbacks.values.forEach { it.clear() }
             attackEntityCallbacks.clear()
             useEntityCallbacks.clear()

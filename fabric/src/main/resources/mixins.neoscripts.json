@@ -42,6 +42,7 @@
     "packets.ClientPacketListenerMixin",
     "packets.QuickCraftInvoker",
     "packets.ServerInventoryMixin",
+    "packets.ServerPlayerActionMixin",
     "packets.ServerboundMovePlayerPacketAccessor",
     "renderer.BlockEntityRenderStateAccessor"
   ],

@@ -1,5 +1,7 @@
 ﻿package com.nekiplay.neoscripts.server.features.modules.misc
 
+import com.nekiplay.neoscripts.server.features.lua.ServerSigns
+import net.minecraft.world.phys.Vec3
 import com.nekiplay.neoscripts.common.features.lua.EntityStateTracker
 import com.nekiplay.neoscripts.ServerMain
 import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
@@ -39,6 +41,18 @@ import net.minecraft.world.item.ItemStack
 object LuaEvents : ServerModule() {
     private val entityTracker = EntityStateTracker()
 
+    @JvmStatic
+    fun allowPlayerMove(player: ServerPlayer, from: Vec3, to: Vec3): Boolean {
+        val scripts = ServerMain.LUA_MANAGER?.scripts?.values ?: return true
+        var allow = true
+        for (script in scripts) {
+            if (script is LuaServerScript && !script.entityCallbacks.allowMove(player, from, to)) allow = false
+        }
+        if (allow) entityTracker.notePlayerTarget(player, to)
+        return allow
+    }
+
+
 
     override fun init() {
         registerTickEvents()
@@ -57,6 +71,7 @@ object LuaEvents : ServerModule() {
             }
         }
         ServerTickEvents.END_SERVER_TICK.register { server ->
+            ServerSigns.tick()
             val subscribers = ServerMain.LUA_MANAGER?.scripts?.values?.mapNotNull {
                 (it as? LuaServerScript)?.entityCallbacks
             }.orEmpty()
@@ -92,6 +107,7 @@ object LuaEvents : ServerModule() {
      */
     private fun registerLifecycleEvents() {
         ServerLifecycleEvents.SERVER_STOPPING.register { server ->
+            ServerSigns.clear()
             entityTracker.clear()
             for (level in server.allLevels) {
                 val obj = ServerWorldObject(level)

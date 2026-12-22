@@ -2,6 +2,7 @@ package com.nekiplay.neoscripts.server.features.lua.objects
 
 import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
 import com.nekiplay.neoscripts.server.features.lua.ScriptMenu
+import com.nekiplay.neoscripts.server.features.lua.ServerSigns
 import net.minecraft.server.level.ServerPlayer
 import org.luaj.vm2.LuaError
 import com.nekiplay.neoscripts.client.sugar.toComponent
@@ -54,6 +55,7 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             "getLevels", "getWorlds" -> GetLevels()
             "getOnlinePlayers" -> GetOnlinePlayers()
             "getPlayer" -> GetPlayer()
+            "openSign", "openSignEditor" -> OpenSign()
             "openContainer", "openMenu" -> OpenContainer()
             "getOpenContainer" -> GetOpenContainer()
             "executePlayerCommand", "executeCommandAsPlayer" -> ExecutePlayerCommand()
@@ -85,6 +87,13 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
         val player = (value as? LuaEntity)?.entity as? ServerPlayer
             ?: return if (value.isstring()) srv.playerList.getPlayer(value.tojstring()) else null
         return player.takeIf { srv.playerList.getPlayer(it.uuid) === it }
+    }
+
+    private inner class OpenSign : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val player = onlinePlayer(args.arg1()) ?: return NIL
+            return ServerSigns.open(owner ?: return NIL, player, args.arg(2), args.arg(3))
+        }
     }
 
     private inner class OpenContainer : VarArgFunction() {
