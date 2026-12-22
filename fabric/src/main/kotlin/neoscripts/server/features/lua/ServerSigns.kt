@@ -21,8 +21,9 @@ import org.luaj.vm2.LuaValue
 /** A client-only sign. No block or block entity is placed in the server level. */
 object ServerSigns {
     private data class Prompt(
-        val owner: LuaServerScript, val level: ServerLevel, val pos: BlockPos,
-        val id: Int, val tag: LuaValue, val started: Long
+        val owner: LuaServerScript, val level: ServerLevel, var pos: BlockPos,
+        val id: Int, val tag: LuaValue, val started: Long,
+        var waitingText: SignText?, var lastFeet: BlockPos
     )
 
     private val pending = mutableMapOf<ServerPlayer, Prompt>()
@@ -39,10 +40,13 @@ object ServerSigns {
             BlockPos.containing(box.minX, box.minY, box.minZ),
             BlockPos.containing(box.maxX, box.minY, box.maxZ)
         ).map { it.immutable() }.sortedBy { it != feet }
-        for (column in columns) {
-            if (!level.hasChunkAt(column)) continue
-            for (depth in 0..8) {
-                val pos = column.below(depth)
+        val loaded = columns.filter { level.hasChunkAt(it) }
+        if (loaded.isEmpty()) return null
+        // Scan one layer at a time. Include the layer below a hit for tall shapes (fences).
+        for (y in minOf(feet.y, level.maxY) downTo level.minY) {
+            if (floor != null && y < floor.y - 1) break
+            for (column in loaded) {
+                val pos = BlockPos(column.x, y, column.z)
                 if (!level.isInWorldBounds(pos)) continue
                 val shape = level.getBlockState(pos).getCollisionShape(level, pos, context)
                 for (part in shape.toAabbs()) {
@@ -56,17 +60,19 @@ object ServerSigns {
             }
         }
         val support = floor ?: return null
-        // Match SignBlockEntity.playerIsTooFarAwayToEdit so the editor stays open.
-        return (1..3).asSequence().map { support.below(it) }.firstOrNull {
-            level.isInWorldBounds(it) && player.isWithinBlockInteractionRange(it, 4.0) &&
-                !level.getBlockState(it).hasBlockEntity()
+        for (y in support.y - 1 downTo level.minY) {
+            val pos = BlockPos(support.x, y, support.z)
+            if (!level.getBlockState(pos).hasBlockEntity()) return pos
         }
+        return null
     }
 
     internal fun open(owner: LuaServerScript, player: ServerPlayer, lines: LuaValue, tag: LuaValue): LuaValue {
         if (player in pending || player.isRemoved || !player.isAlive) return LuaValue.NIL
         val level = player.level()
         val pos = signPosition(player, level) ?: return LuaValue.NIL
+        val inRange = player.isWithinBlockInteractionRange(pos, 4.0)
+        if (!inRange && player.onGround()) return LuaValue.NIL
         var text = SignText()
         if (!lines.isnil()) lines.checktable()
         for (i in 0..3) {
@@ -74,6 +80,16 @@ object ServerSigns {
             if (line.length > 384) throw LuaError("Sign line exceeds 384 characters")
             text = text.setMessage(i, Component.literal(line))
         }
+        val prompt = Prompt(owner, level, pos, ++nextId, tag, level.gameTime, text, player.blockPosition())
+        pending[player] = prompt
+        if (inRange) show(player, prompt)
+        return LuaValue.valueOf(prompt.id)
+    }
+
+    private fun show(player: ServerPlayer, prompt: Prompt) {
+        val text = prompt.waitingText ?: return
+        val pos = prompt.pos
+        val level = prompt.level
         val state = Blocks.OAK_SIGN.defaultBlockState()
         val sign = SignBlockEntity(pos, state)
         sign.setLevel(level)
@@ -85,17 +101,15 @@ object ServerSigns {
             }
         }
         if (player.containerMenu !== player.inventoryMenu) player.closeContainer()
-        val prompt = Prompt(owner, level, pos, ++nextId, tag, level.gameTime)
-        pending[player] = prompt
+        prompt.waitingText = null
         player.connection.send(ClientboundBlockUpdatePacket(pos, state))
         player.connection.send(data)
         player.connection.send(ClientboundOpenSignEditorPacket(pos, true))
-        return LuaValue.valueOf(prompt.id)
     }
 
     private fun restore(player: ServerPlayer, prompt: Prompt) {
         val level = prompt.level
-        if (player.level() !== level || player.isRemoved || !player.connection.isAcceptingMessages ||
+        if (prompt.waitingText != null || player.level() !== level || player.isRemoved || !player.connection.isAcceptingMessages ||
             !level.hasChunkAt(prompt.pos)) return
         // The real block may have changed while the editor was open.
         player.connection.send(ClientboundBlockUpdatePacket(level, prompt.pos))
@@ -106,7 +120,7 @@ object ServerSigns {
     @JvmStatic
     fun submit(player: ServerPlayer, packet: ServerboundSignUpdatePacket, lines: List<FilteredText>): Boolean {
         val prompt = pending[player] ?: return false
-        if (packet.pos != prompt.pos || player.level() !== prompt.level || !packet.isFrontText) return false
+        if (prompt.waitingText != null || packet.pos != prompt.pos || player.level() !== prompt.level || !packet.isFrontText) return false
         pending.remove(player)
         restore(player, prompt)
         if (player.isAlive && !player.isRemoved && lines.size == 4 && prompt.level.gameTime - prompt.started < 1200) {
@@ -120,8 +134,20 @@ object ServerSigns {
         pending.entries.removeIf { (player, prompt) ->
             val expired = player.isRemoved || !player.isAlive || !player.connection.isAcceptingMessages ||
                 player.level() !== prompt.level || prompt.level.gameTime - prompt.started >= 1200
-            if (expired) restore(player, prompt)
-            expired
+            if (expired) {
+                restore(player, prompt)
+                return@removeIf true
+            }
+            if (prompt.waitingText == null) return@removeIf false
+            // Vanilla closes a distant sign immediately. Recheck the landing surface as the player falls.
+            val feet = player.blockPosition()
+            if (feet.x == prompt.lastFeet.x && feet.z == prompt.lastFeet.z && !player.onGround() &&
+                !player.isWithinBlockInteractionRange(prompt.pos, 4.0)) return@removeIf false
+            prompt.lastFeet = feet
+            prompt.pos = signPosition(player, prompt.level) ?: return@removeIf true
+            if (player.isWithinBlockInteractionRange(prompt.pos, 4.0)) show(player, prompt)
+            else if (player.onGround()) return@removeIf true
+            false
         }
     }
 
