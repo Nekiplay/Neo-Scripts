@@ -1,11 +1,15 @@
 package com.nekiplay.neoscripts.server.features.lua.objects
 
+import com.nekiplay.neoscripts.server.features.lua.ServerResourcePacks
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaScoreboard
 import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
 import com.nekiplay.neoscripts.server.features.lua.ScriptMenu
 import com.nekiplay.neoscripts.server.features.lua.ScriptWindow
 import com.nekiplay.neoscripts.server.features.lua.ServerSigns
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.server.players.UserBanListEntry
+import net.minecraft.network.chat.Component
+import java.util.Date
 import org.luaj.vm2.LuaError
 import com.nekiplay.neoscripts.client.sugar.toComponent
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
@@ -61,6 +65,15 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             }
             "getOnlinePlayers" -> GetOnlinePlayers()
             "getPlayer" -> GetPlayer()
+            "kickPlayer", "kick" -> PlayerAction("kick")
+            "opPlayer", "op" -> PlayerAction("op")
+            "deopPlayer", "deop" -> PlayerAction("deop")
+            "isOp" -> PlayerAction("isOp")
+            "banPlayer", "ban" -> PlayerAction("ban")
+            "unbanPlayer", "unban" -> PlayerAction("unban")
+            "isBanned" -> PlayerAction("isBanned")
+            "sendResourcePack", "pushResourcePack" -> SendResourcePack()
+            "removeResourcePack", "popResourcePack" -> RemoveResourcePack()
             "openSign", "openSignEditor" -> OpenSign()
             "openContainer", "openMenu" -> OpenContainer()
             "getOpenContainer" -> GetOpenContainer()
@@ -91,8 +104,89 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
         val srv = server ?: return null
         if (!srv.isSameThread) throw LuaError("Use server.runTask for player actions off the server thread")
         val player = (value as? LuaEntity)?.entity as? ServerPlayer
-            ?: return if (value.isstring()) srv.playerList.getPlayer(value.tojstring()) else null
+            ?: return if (value.type() == TSTRING) {
+                val query = value.tojstring()
+                val id = runCatching { UUID.fromString(query) }.getOrNull()
+                if (id == null) srv.playerList.getPlayer(query) else srv.playerList.getPlayer(id)
+            } else null
         return player.takeIf { srv.playerList.getPlayer(it.uuid) === it }
+    }
+
+    private inner class PlayerAction(private val action: String) : VarArgFunction() {
+        override fun invoke(args: Varargs): LuaValue {
+            val srv = server ?: return FALSE
+            val target = args.arg1()
+            val player = onlinePlayer(target)
+            val list = srv.playerList
+            if (action == "kick") {
+                if (player == null || !srv.isPublished || srv.isSingleplayerOwner(player.nameAndId()) ||
+                    !player.connection.isAcceptingMessages) return FALSE
+                player.connection.disconnect(reason(args) ?: Component.translatable("multiplayer.disconnect.kicked"))
+                return TRUE
+            }
+
+            val profile = player?.nameAndId() ?: run {
+                if (target.type() != TSTRING) return FALSE
+                val query = target.checkjstring()
+                val uuid = runCatching { UUID.fromString(query) }.getOrNull()
+                val cache = srv.services().nameToIdCache()
+                when {
+                    uuid != null -> cache.get(uuid).orElse(null)
+                    query.matches(Regex("[A-Za-z0-9_]{1,16}")) -> cache.get(query).orElse(null)
+                    else -> null
+                } ?: return FALSE
+            }
+            return when (action) {
+                "isOp" -> valueOf(list.isOp(profile))
+                "op" -> {
+                    if (list.isOp(profile)) return FALSE
+                    list.op(profile)
+                    valueOf(list.isOp(profile))
+                }
+                "deop" -> {
+                    if (list.ops.get(profile) == null) return FALSE
+                    list.deop(profile)
+                    valueOf(list.ops.get(profile) == null)
+                }
+                "isBanned" -> valueOf(list.bans.get(profile) != null)
+                "unban" -> valueOf(list.bans.remove(profile))
+                "ban" -> {
+                    if (srv.isSingleplayerOwner(profile) || list.bans.get(profile) != null) return FALSE
+                    val message = reason(args)
+                    val expires = if (args.isnil(3)) null else {
+                        val seconds = args.checkdouble(3)
+                        if (!seconds.isFinite() || seconds < 1 || seconds % 1.0 != 0.0 ||
+                            seconds > (Long.MAX_VALUE - System.currentTimeMillis()) / 1000L)
+                            throw LuaError("Ban duration must be a positive whole number of seconds")
+                        Date(System.currentTimeMillis() + seconds.toLong() * 1000L)
+                    }
+                    val entry = UserBanListEntry(profile, null, owner?.scriptName ?: "Neo Scripts", expires, message?.string)
+                    if (!list.bans.add(entry)) return FALSE
+                    player?.connection?.disconnect(message ?: Component.translatable("multiplayer.disconnect.banned"))
+                    TRUE
+                }
+                else -> FALSE
+            }
+        }
+
+        private fun reason(args: Varargs): Component? {
+            if (args.isnil(2)) return null
+            return args.arg(2).toComponent() ?: throw LuaError("Expected a text reason")
+        }
+    }
+
+    private inner class SendResourcePack : VarArgFunction() {
+        override fun invoke(args: Varargs): LuaValue {
+            val player = onlinePlayer(args.arg1()) ?: return NIL
+            return ServerResourcePacks.send(owner ?: return NIL, player, args.checkjstring(2), args.arg(3))
+        }
+    }
+
+    private inner class RemoveResourcePack : TwoArgFunction() {
+        override fun call(target: LuaValue, id: LuaValue): LuaValue {
+            val player = onlinePlayer(target) ?: return FALSE
+            return valueOf(ServerResourcePacks.remove(player, id.checkjstring()))
+        }
     }
 
     private inner class OpenSign : VarArgFunction() {

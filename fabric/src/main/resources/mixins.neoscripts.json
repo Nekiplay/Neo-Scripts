@@ -43,6 +43,7 @@
     "packets.QuickCraftInvoker",
     "packets.AnvilNameAccessor",
     "packets.ServerInventoryMixin",
+    "packets.ServerResourcePackMixin",
     "packets.ServerPlayerActionMixin",
     "packets.ServerboundMovePlayerPacketAccessor",
     "renderer.BlockEntityRenderStateAccessor"

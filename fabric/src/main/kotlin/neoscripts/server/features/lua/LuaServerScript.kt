@@ -102,6 +102,9 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     private val breakBlockAfterCallbacks = ArrayList<LuaValue>()
     private val breakBlockCancelCallbacks = ArrayList<LuaValue>()
     internal val entityCallbacks = EntityCallbacks(this, serverSide = true)
+    private val playerJoinCallbacks = ArrayList<LuaValue>()
+    private val playerLeaveCallbacks = ArrayList<LuaValue>()
+    private val resourcePackCallbacks = ArrayList<LuaValue>()
     private val signUpdates = ArrayList<LuaValue>()
     private val inventoryCallbacks = InventoryEvent.entries.associateWith { ArrayList<LuaValue>() }
     private val attackEntityCallbacks = ArrayList<LuaValue>()
@@ -165,6 +168,18 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     private fun registerEventRegistrationFunctions() {
         ServerScriptCommands.install(this)
         entityCallbacks.install()
+        for ((name, callbacks) in listOf(
+            "PlayerJoin" to playerJoinCallbacks,
+            "PlayerLeave" to playerLeaveCallbacks,
+            "PlayerQuit" to playerLeaveCallbacks,
+            "ResourcePackStatus" to resourcePackCallbacks
+        )) {
+            registerInteractionEventFunction("on$name", callbacks)
+            for (suffix in listOf("", "Callback")) {
+                registerInteractionEventFunction("register$name$suffix", callbacks)
+                unregisterInteractionEventFunction("unregister$name$suffix", callbacks)
+            }
+        }
         registerInteractionEventFunction("onSignUpdate", signUpdates)
         for (name in listOf("SignUpdate", "SignUpdateCallback", "SignSubmit")) {
             registerInteractionEventFunction("register$name", signUpdates)
@@ -894,6 +909,27 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         }
     }
 
+    internal fun playerConnection(player: ServerPlayer, joined: Boolean) {
+        val callbacks = synchronized(callbacksLock) {
+            (if (joined) playerJoinCallbacks else playerLeaveCallbacks).toTypedArray()
+        }
+        if (callbacks.isEmpty()) return
+        val data = baseEventTable(player, player.level(), null)
+        data.set("name", player.gameProfile.name)
+        data.set("uuid", player.stringUUID)
+        invokeNotify(callbacks, data)
+    }
+
+    internal fun resourcePackStatus(player: ServerPlayer, id: String, status: String, terminal: Boolean) {
+        val callbacks = synchronized(callbacksLock) { resourcePackCallbacks.toTypedArray() }
+        if (callbacks.isEmpty()) return
+        val data = baseEventTable(player, player.level(), null)
+        data.set("id", id)
+        data.set("status", status)
+        data.set("terminal", LuaValue.valueOf(terminal))
+        invokeNotify(callbacks, data)
+    }
+
     internal fun signUpdate(player: ServerPlayer, id: Int, tag: LuaValue, lines: List<String>) {
         val callbacks = synchronized(callbacksLock) { signUpdates.toTypedArray() }
         val data = baseEventTable(player, player.level(), null)
@@ -1278,6 +1314,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         server?.let { srv ->
             srv.execute {
                 ServerScriptCommands.clear(this@LuaServerScript)
+                ServerResourcePacks.clear(this@LuaServerScript)
                 ServerSigns.clear(this@LuaServerScript)
                 for (player in srv.playerList.players.toList()) {
                     if ((player.containerMenu as? ScriptWindow)?.owner === this@LuaServerScript) player.closeContainer()
@@ -1295,6 +1332,9 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             breakBlockAfterCallbacks.clear()
             breakBlockCancelCallbacks.clear()
             entityCallbacks.clear()
+            playerJoinCallbacks.clear()
+            playerLeaveCallbacks.clear()
+            resourcePackCallbacks.clear()
             signUpdates.clear()
             inventoryCallbacks.values.forEach { it.clear() }
             attackEntityCallbacks.clear()

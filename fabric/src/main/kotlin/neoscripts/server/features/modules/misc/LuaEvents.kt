@@ -15,6 +15,7 @@ import com.nekiplay.neoscripts.common.network.NeoLuaC2SPayload
 import com.nekiplay.neoscripts.common.network.NeoLuaS2CPayload
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback
@@ -40,6 +41,12 @@ import net.minecraft.world.item.ItemStack
 
 object LuaEvents : ServerModule() {
     private val entityTracker = EntityStateTracker()
+
+    private fun playerConnection(player: ServerPlayer, joined: Boolean) {
+        for (script in ServerMain.LUA_MANAGER?.scripts?.values?.toList().orEmpty()) {
+            if (script is LuaServerScript) script.playerConnection(player, joined)
+        }
+    }
 
     @JvmStatic
     fun allowPlayerMove(player: ServerPlayer, from: Vec3, to: Vec3): Boolean {
@@ -106,6 +113,12 @@ object LuaEvents : ServerModule() {
      * все уровни ещё загружены и доступны скриптам.
      */
     private fun registerLifecycleEvents() {
+        ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
+            playerConnection(handler.player, true)
+        }
+        ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->
+            playerConnection(handler.player, false)
+        }
         ServerLifecycleEvents.SERVER_STOPPING.register { server ->
             ServerSigns.clear()
             entityTracker.clear()

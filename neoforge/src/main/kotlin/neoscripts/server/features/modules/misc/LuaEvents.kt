@@ -19,6 +19,7 @@ import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.ServerChatEvent
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
+import net.neoforged.neoforge.event.entity.player.PlayerEvent
 import net.neoforged.neoforge.event.entity.player.UseItemOnBlockEvent
 import net.neoforged.neoforge.event.level.BlockDropsEvent
 import net.neoforged.neoforge.event.level.block.BreakBlockEvent
@@ -36,6 +37,12 @@ import net.minecraft.world.item.ItemStack
 
 object LuaEvents : ServerModule() {
     private val entityTracker = EntityStateTracker()
+
+    private fun playerConnection(player: ServerPlayer, joined: Boolean) {
+        for (script in ServerMain.LUA_MANAGER?.scripts?.values?.toList().orEmpty()) {
+            if (script is LuaServerScript) script.playerConnection(player, joined)
+        }
+    }
 
     @JvmStatic
     fun allowPlayerMove(player: ServerPlayer, from: Vec3, to: Vec3): Boolean {
@@ -105,6 +112,12 @@ object LuaEvents : ServerModule() {
      * все уровни ещё загружены и доступны скриптам.
      */
     private fun registerLifecycleEvents() {
+        NeoForge.EVENT_BUS.addListener { event: PlayerEvent.PlayerLoggedInEvent ->
+            (event.entity as? ServerPlayer)?.let { playerConnection(it, true) }
+        }
+        NeoForge.EVENT_BUS.addListener { event: PlayerEvent.PlayerLoggedOutEvent ->
+            (event.entity as? ServerPlayer)?.let { playerConnection(it, false) }
+        }
         NeoForge.EVENT_BUS.addListener { event: ServerStoppingEvent ->
             ServerSigns.clear()
             entityTracker.clear()
