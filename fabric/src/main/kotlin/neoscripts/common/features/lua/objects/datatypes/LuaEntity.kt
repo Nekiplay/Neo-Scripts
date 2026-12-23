@@ -527,6 +527,7 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
             }
 
             // Табло игрока (уровня). Клиент: локальные изменения; сервер: синхронизация клиентам
+            "team" -> entity.team?.let { LuaTeam(it) } ?: NIL
             "scoreboard" -> {
                 if (entity is Player) LuaScoreboard(entity.level().scoreboard) else NIL
             }

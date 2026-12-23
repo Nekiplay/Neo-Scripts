@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.server.features.lua
 
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaScoreboard
 import com.nekiplay.neoscripts.common.features.lua.InventoryEvent
 import com.nekiplay.neoscripts.common.features.lua.EntityCallbacks
 import com.nekiplay.neoscripts.ClientMain
@@ -645,6 +646,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         systemModuleCache[name.lowercase()]?.let { return it }
 
         val module: LuaValue = when (name.lowercase()) {
+            "scoreboard" -> server?.let { LuaScoreboard(it.scoreboard) } ?: return null
             "server" -> {
                 LuaServer(server, this@LuaServerScript)
             }

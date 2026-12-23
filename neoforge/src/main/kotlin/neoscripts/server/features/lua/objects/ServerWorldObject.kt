@@ -45,6 +45,8 @@ import net.minecraft.server.permissions.PermissionSet
 import net.minecraft.core.particles.DustParticleOptions
 import net.minecraft.core.particles.ParticleOptions
 import net.minecraft.core.particles.ParticleTypes
+import net.minecraft.core.Holder
+import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundSource
 import org.joml.Vector3f
@@ -350,6 +352,10 @@ class ServerWorldObject(val level: ServerLevel?) : LuaUserdata(level) {
             put(valueOf("spawnParticleForPlayer"), SpawnParticleForPlayerFunction())
             put(valueOf("sendParticleFor"), SpawnParticleForPlayerFunction())
             put(valueOf("playSound"), PlaySoundFunction())
+            val privateSound = PlaySoundForFunction()
+            put(valueOf("playSoundFor"), privateSound)
+            put(valueOf("playSoundForPlayer"), privateSound)
+            put(valueOf("playPrivateSound"), privateSound)
             put(valueOf("executeCommand"), ExecuteCommandFunction())
             put(valueOf("runCommand"), ExecuteCommandFunction())
             put(valueOf("spawnEntityFor"), SpawnPrivateEntityFunction())
@@ -1366,6 +1372,34 @@ class ServerWorldObject(val level: ServerLevel?) : LuaUserdata(level) {
                     lvl.sendParticles(p.options, p.pos.x, p.pos.y, p.pos.z, p.count, p.delta.x, p.delta.y, p.delta.z, p.speed)
                 } catch (_: Exception) { return NIL }
             }
+            return TRUE
+        }
+    }
+
+    private inner class PlaySoundForFunction : VarArgFunction() {
+        override fun invoke(args: Varargs): LuaValue {
+            val lvl = level ?: return FALSE
+            if (!lvl.server.isSameThread) return error("Use server.runTask for private sounds")
+            val player = resolveServerPlayer(lvl, args.arg1()) ?: return FALSE
+            if (player.level() !== lvl || player.isRemoved || !player.connection.isAcceptingMessages ||
+                lvl.server.playerList.getPlayer(player.uuid) !== player) return FALSE
+
+            val (pos, offset) = if (args.arg(2).type() == TSTRING) player.position() to 0
+                else parseVec3(args.arg(2), args.arg(3), args.arg(4))
+            if (pos == null || !pos.x.isFinite() || !pos.y.isFinite() || !pos.z.isFinite()) return FALSE
+            val index = 2 + offset
+            if (args.arg(index).type() != TSTRING) return FALSE
+            val id = Identifier.tryParse(args.arg(index).tojstring()) ?: return FALSE
+            val volume = args.arg(index + 1).optdouble(100.0)
+            val pitch = args.arg(index + 2).optdouble(1.0).toFloat()
+            if (!volume.isFinite() || !pitch.isFinite() || pitch <= 0f) return FALSE
+
+            // A direct holder also supports sounds provided by the player's resource pack.
+            val sound = Holder.direct(SoundEvent.createVariableRangeEvent(id))
+            player.connection.send(ClientboundSoundPacket(
+                sound, SoundSource.MASTER, pos.x, pos.y, pos.z,
+                (volume.coerceIn(0.0, 100.0) / 100.0).toFloat(), pitch, lvl.random.nextLong()
+            ))
             return TRUE
         }
     }

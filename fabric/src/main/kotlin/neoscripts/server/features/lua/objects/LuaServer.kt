@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.server.features.lua.objects
 
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaScoreboard
 import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
 import com.nekiplay.neoscripts.server.features.lua.ScriptMenu
 import com.nekiplay.neoscripts.server.features.lua.ScriptWindow
@@ -54,6 +55,10 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
         return when (key.tojstring()) {
             "getLevel", "getWorld" -> GetLevel()
             "getLevels", "getWorlds" -> GetLevels()
+            "scoreboard" -> server?.let { LuaScoreboard(it.scoreboard) } ?: NIL
+            "getScoreboard" -> object : ZeroArgFunction() {
+                override fun call(): LuaValue = server?.let { LuaScoreboard(it.scoreboard) } ?: NIL
+            }
             "getOnlinePlayers" -> GetOnlinePlayers()
             "getPlayer" -> GetPlayer()
             "openSign", "openSignEditor" -> OpenSign()

@@ -1,8 +1,11 @@
 ﻿package com.nekiplay.neoscripts.common.features.lua.objects.datatypes
 
+import com.nekiplay.neoscripts.client.sugar.toComponent
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.text.LuaComponent
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.text.LuaComponentBuilder
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.numbers.BlankFormat
+import org.luaj.vm2.LuaError
 import net.minecraft.world.scores.DisplaySlot
 import net.minecraft.world.scores.Objective
 import net.minecraft.world.scores.ScoreHolder
@@ -17,6 +20,14 @@ import org.luaj.vm2.lib.VarArgFunction
 import org.luaj.vm2.lib.ZeroArgFunction
 import org.luaj.vm2.lib.jse.JavaInstance
 
+internal fun Scoreboard.findObjective(arg: LuaValue?): Objective? = when {
+    arg is LuaObjective -> arg.objective.takeIf { getObjective(it.name) === it }
+    arg != null && arg.isstring() -> getObjective(arg.tojstring())
+    else -> null
+}
+
+private fun LuaValue?.holder() = scoreName()?.let { ScoreHolder.forNameOnly(it) }
+
 /**
  * Обёртка над Scoreboard (табло). Работает одинаково на клиенте и на сервере:
  *  - клиент: изменения локальны (видны только этому игроку);
@@ -25,10 +36,41 @@ import org.luaj.vm2.lib.jse.JavaInstance
 class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
 
     override fun get(key: LuaValue): LuaValue {
-        return when (val field = key.tojstring()) {
+        scoreboard.checkThread()
+        val result = when (key.tojstring()) {
             "javaClass", "class" -> JavaInstance(scoreboard)
 
             // Список всех обьективов
+            "teams" -> LuaValue.listOf(scoreboard.playerTeams.map { LuaTeam(it) }.toTypedArray())
+            "getTeam", "get_team" -> return boardMethod(scoreboard) { args ->
+                scoreboard.findTeam(args.arg1())?.let { LuaTeam(it) } ?: NIL
+            }
+            "getPlayerTeam", "get_player_team" -> return boardMethod(scoreboard) { args ->
+                val name = args.arg1().scoreName() ?: return@boardMethod NIL
+                scoreboard.getPlayersTeam(name)?.let { LuaTeam(it) } ?: NIL
+            }
+            "createTeam", "create_team", "addTeam" -> return boardMethod(scoreboard) { args ->
+                val name = args.checkjstring(1)
+                if (name.isBlank() || scoreboard.getPlayerTeam(name) != null) return@boardMethod NIL
+                val title = if (args.isnil(2)) null else args.arg(2).toComponent() ?: return@boardMethod NIL
+                val team = scoreboard.addPlayerTeam(name)
+                if (title != null) team.displayName = title
+                LuaTeam(team)
+            }
+            "removeTeam", "remove_team" -> return boardMethod(scoreboard) { args ->
+                val team = scoreboard.findTeam(args.arg1()) ?: return@boardMethod FALSE
+                scoreboard.removePlayerTeam(team)
+                TRUE
+            }
+            "addPlayerToTeam", "add_player_to_team" -> return boardMethod(scoreboard) { args ->
+                val name = args.arg1().scoreName() ?: return@boardMethod FALSE
+                val team = scoreboard.findTeam(args.arg(2)) ?: return@boardMethod FALSE
+                valueOf(scoreboard.joinTeam(name, team))
+            }
+            "removePlayerFromTeam", "remove_player_from_team" -> return boardMethod(scoreboard) { args ->
+                val name = args.arg1().scoreName() ?: return@boardMethod FALSE
+                valueOf(scoreboard.removePlayerFromTeam(name))
+            }
             "objectives" -> {
                 val table = tableOf()
                 scoreboard.getObjectives().forEachIndexed { index, objective ->
@@ -61,17 +103,12 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
 
             else -> super.get(key)
         }
+        return if (result.isfunction()) boardMethod(scoreboard) { result.invoke(it) } else result
     }
 
     override fun typename(): String = "scoreboard"
     override fun tojstring(): String = "LuaScoreboard"
 
-    private fun holder(name: String): ScoreHolder = ScoreHolder.forNameOnly(name)
-
-    private fun findObjective(arg: LuaValue?): Objective? {
-        if (arg == null || !arg.isstring()) return null
-        return scoreboard.getObjective(arg.tojstring())
-    }
 
     private fun parseDisplaySlot(arg: LuaValue?): DisplaySlot? {
         if (arg == null) return null
@@ -103,7 +140,7 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
      */
     private inner class GetObjectiveFunction : OneArgFunction() {
         override fun call(arg: LuaValue?): LuaValue {
-            val objective = findObjective(arg) ?: return NIL
+            val objective = scoreboard.findObjective(arg) ?: return NIL
             return LuaObjective(scoreboard, objective)
         }
     }
@@ -117,7 +154,7 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
             if (!args.isstring(1)) return NIL
             val name = args.arg1().tojstring()
             val criteriaName = args.optjstring(2, "dummy")
-            val displayName = args.optjstring(3, name)
+            val displayName = if (args.isnil(3)) Component.literal(name) else args.arg(3).toComponent() ?: return NIL
             val renderTypeName = args.optjstring(4, "integer")
 
             val criteria = parseCriteria(criteriaName)
@@ -127,7 +164,7 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
                 val objective = scoreboard.addObjective(
                     name,
                     criteria,
-                    Component.literal(displayName),
+                    displayName,
                     renderType,
                     true,
                     null
@@ -144,7 +181,7 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
      */
     private inner class RemoveObjectiveFunction : OneArgFunction() {
         override fun call(arg: LuaValue?): LuaValue {
-            val objective = findObjective(arg) ?: return FALSE
+            val objective = scoreboard.findObjective(arg) ?: return FALSE
             return try {
                 scoreboard.removeObjective(objective)
                 TRUE
@@ -159,9 +196,9 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
      */
     private inner class GetScoreFunction : TwoArgFunction() {
         override fun call(arg1: LuaValue?, arg2: LuaValue?): LuaValue {
-            val objective = findObjective(arg1) ?: return NIL
-            if (arg2 == null || !arg2.isstring()) return NIL
-            val info = scoreboard.getPlayerScoreInfo(holder(arg2.tojstring()), objective) ?: return NIL
+            val objective = scoreboard.findObjective(arg1) ?: return NIL
+            val holder = arg2.holder() ?: return NIL
+            val info = scoreboard.getPlayerScoreInfo(holder, objective) ?: return NIL
             return valueOf(info.value())
         }
     }
@@ -171,10 +208,11 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
      */
     private inner class SetScoreFunction : VarArgFunction() {
         override fun invoke(args: Varargs): LuaValue {
-            val objective = findObjective(args.arg1()) ?: return NIL
-            if (!args.isstring(2) || !args.isnumber(3)) return NIL
+            val objective = scoreboard.findObjective(args.arg1()) ?: return NIL
+            val holder = args.arg(2).holder() ?: return NIL
+            if (!args.isnumber(3)) return NIL
             return try {
-                scoreboard.getOrCreatePlayerScore(holder(args.arg(2).tojstring()), objective)
+                scoreboard.getOrCreatePlayerScore(holder, objective)
                     .set(args.arg(3).toint())
                 TRUE
             } catch (_: Exception) {
@@ -188,10 +226,11 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
      */
     private inner class AddScoreFunction : VarArgFunction() {
         override fun invoke(args: Varargs): LuaValue {
-            val objective = findObjective(args.arg1()) ?: return NIL
-            if (!args.isstring(2) || !args.isnumber(3)) return NIL
+            val objective = scoreboard.findObjective(args.arg1()) ?: return NIL
+            val holder = args.arg(2).holder() ?: return NIL
+            if (!args.isnumber(3)) return NIL
             return try {
-                scoreboard.getOrCreatePlayerScore(holder(args.arg(2).tojstring()), objective)
+                scoreboard.getOrCreatePlayerScore(holder, objective)
                     .add(args.arg(3).toint())
                 TRUE
             } catch (_: Exception) {
@@ -205,10 +244,10 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
      */
     private inner class ResetScoreFunction : TwoArgFunction() {
         override fun call(arg1: LuaValue?, arg2: LuaValue?): LuaValue {
-            val objective = findObjective(arg1) ?: return NIL
-            if (arg2 == null || !arg2.isstring()) return NIL
+            val objective = scoreboard.findObjective(arg1) ?: return NIL
+            val holder = arg2.holder() ?: return NIL
             return try {
-                scoreboard.resetSinglePlayerScore(holder(arg2.tojstring()), objective)
+                scoreboard.resetSinglePlayerScore(holder, objective)
                 TRUE
             } catch (_: Exception) {
                 FALSE
@@ -221,7 +260,7 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
      */
     private inner class ListScoresFunction : OneArgFunction() {
         override fun call(arg: LuaValue?): LuaValue {
-            val objective = findObjective(arg) ?: return NIL
+            val objective = scoreboard.findObjective(arg) ?: return NIL
             val table = tableOf()
             var index = 1
             for (entry in scoreboard.listPlayerScores(objective)) {
@@ -249,7 +288,7 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
         override fun invoke(args: Varargs): LuaValue {
             val slot = parseDisplaySlot(args.arg1()) ?: return NIL
             return try {
-                val objective = if (args.isnil(2)) null else findObjective(args.arg(2))
+                val objective = if (args.isnil(2)) null else scoreboard.findObjective(args.arg(2)) ?: return FALSE
                 scoreboard.setDisplayObjective(slot, objective)
                 TRUE
             } catch (_: Exception) {
@@ -278,13 +317,35 @@ class LuaScoreboard(val scoreboard: Scoreboard) : LuaUserdata(scoreboard) {
 class LuaObjective(val scoreboard: Scoreboard, val objective: Objective) : LuaUserdata(objective) {
 
     override fun get(key: LuaValue): LuaValue {
-        return when (val field = key.tojstring()) {
+        scoreboard.checkThread()
+        val result = when (key.tojstring()) {
             "javaClass", "class" -> JavaInstance(objective)
 
             "name" -> valueOf(objective.name)
-            "display_name" -> valueOf(objective.displayName.string)
+            "display_name", "displayName" -> valueOf(objective.displayName.string)
+            "hideNumbers", "hide_numbers" -> valueOf(objective.numberFormat() is BlankFormat)
+            "setLine", "set_line" -> object : VarArgFunction() {
+                override fun invoke(args: Varargs): LuaValue {
+                    val holder = args.arg1().holder() ?: return FALSE
+                    val text = args.arg(2).toComponent() ?: return FALSE
+                    if (objective.criteria.isReadOnly) return FALSE
+                    val score = args.checkint(3)
+                    val entry = scoreboard.getOrCreatePlayerScore(holder, objective)
+                    entry.set(score)
+                    entry.display(text)
+                    return TRUE
+                }
+            }
+            "clear" -> object : ZeroArgFunction() {
+                override fun call(): LuaValue {
+                    for (entry in scoreboard.listPlayerScores(objective).toList()) {
+                        scoreboard.resetSinglePlayerScore(ScoreHolder.forNameOnly(entry.owner()), objective)
+                    }
+                    return TRUE
+                }
+            }
             "criteria" -> valueOf(objective.criteria.getName())
-            "render_type" -> valueOf(objective.renderType.getId())
+            "render_type", "renderType" -> valueOf(objective.renderType.getId())
 
             "get_score", "getScore" -> GetScoreFunction()
             "set_score", "setScore" -> SetScoreFunction()
@@ -295,10 +356,18 @@ class LuaObjective(val scoreboard: Scoreboard, val objective: Objective) : LuaUs
 
             else -> super.get(key)
         }
+        if (!result.isfunction()) return result
+        return boardMethod(scoreboard) {
+            if (scoreboard.getObjective(objective.name) !== objective) return@boardMethod NIL
+            result.invoke(it)
+        }
     }
 
     override fun set(key: LuaValue, value: LuaValue) {
+        scoreboard.checkThread()
+        if (scoreboard.getObjective(objective.name) !== objective) throw LuaError("Objective has been removed")
         when (key.tojstring()) {
+            "hideNumbers", "hide_numbers" -> objective.setNumberFormat(if (value.checkboolean()) BlankFormat.INSTANCE else null)
             "display_name", "displayName" -> when {
                 value.isstring() -> objective.displayName = Component.literal(value.tojstring())
                 value is LuaComponent -> objective.displayName = value.component.copy()
@@ -315,21 +384,21 @@ class LuaObjective(val scoreboard: Scoreboard, val objective: Objective) : LuaUs
     override fun typename(): String = "objective"
     override fun tojstring(): String = "LuaObjective(${objective.name})"
 
-    private fun holder(name: String): ScoreHolder = ScoreHolder.forNameOnly(name)
 
     private inner class GetScoreFunction : OneArgFunction() {
         override fun call(arg: LuaValue?): LuaValue {
-            if (arg == null || !arg.isstring()) return NIL
-            val info = scoreboard.getPlayerScoreInfo(holder(arg.tojstring()), objective) ?: return NIL
+            val holder = arg.holder() ?: return NIL
+            val info = scoreboard.getPlayerScoreInfo(holder, objective) ?: return NIL
             return valueOf(info.value())
         }
     }
 
     private inner class SetScoreFunction : TwoArgFunction() {
         override fun call(arg1: LuaValue?, arg2: LuaValue?): LuaValue {
-            if (arg1 == null || !arg1.isstring() || arg2 == null || !arg2.isnumber()) return NIL
+            val holder = arg1.holder() ?: return NIL
+            if (arg2 == null || !arg2.isnumber()) return NIL
             return try {
-                scoreboard.getOrCreatePlayerScore(holder(arg1.tojstring()), objective).set(arg2.toint())
+                scoreboard.getOrCreatePlayerScore(holder, objective).set(arg2.toint())
                 TRUE
             } catch (_: Exception) {
                 FALSE
@@ -339,9 +408,10 @@ class LuaObjective(val scoreboard: Scoreboard, val objective: Objective) : LuaUs
 
     private inner class AddScoreFunction : TwoArgFunction() {
         override fun call(arg1: LuaValue?, arg2: LuaValue?): LuaValue {
-            if (arg1 == null || !arg1.isstring() || arg2 == null || !arg2.isnumber()) return NIL
+            val holder = arg1.holder() ?: return NIL
+            if (arg2 == null || !arg2.isnumber()) return NIL
             return try {
-                scoreboard.getOrCreatePlayerScore(holder(arg1.tojstring()), objective).add(arg2.toint())
+                scoreboard.getOrCreatePlayerScore(holder, objective).add(arg2.toint())
                 TRUE
             } catch (_: Exception) {
                 FALSE
@@ -351,9 +421,9 @@ class LuaObjective(val scoreboard: Scoreboard, val objective: Objective) : LuaUs
 
     private inner class IncrementScoreFunction : OneArgFunction() {
         override fun call(arg: LuaValue?): LuaValue {
-            if (arg == null || !arg.isstring()) return NIL
+            val holder = arg.holder() ?: return NIL
             return try {
-                valueOf(scoreboard.getOrCreatePlayerScore(holder(arg.tojstring()), objective).increment())
+                valueOf(scoreboard.getOrCreatePlayerScore(holder, objective).increment())
             } catch (_: Exception) {
                 NIL
             }
@@ -362,9 +432,9 @@ class LuaObjective(val scoreboard: Scoreboard, val objective: Objective) : LuaUs
 
     private inner class ResetScoreFunction : OneArgFunction() {
         override fun call(arg: LuaValue?): LuaValue {
-            if (arg == null || !arg.isstring()) return FALSE
+            val holder = arg.holder() ?: return FALSE
             return try {
-                scoreboard.resetSinglePlayerScore(holder(arg.tojstring()), objective)
+                scoreboard.resetSinglePlayerScore(holder, objective)
                 TRUE
             } catch (_: Exception) {
                 FALSE
