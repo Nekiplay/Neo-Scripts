@@ -42,6 +42,8 @@ import com.nekiplay.neoscripts.client.sugar.toComponent
 import com.nekiplay.neoscripts.common.mixins.entity.ServerPlayerAccessor
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket
 import net.minecraft.resources.Identifier
+import com.nekiplay.neoscripts.common.mixins.entity.FoodDataAccessor
+import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.util.Brightness
 import net.minecraft.util.ProblemReporter
@@ -76,6 +78,40 @@ import org.luaj.vm2.lib.ZeroArgFunction
 import org.luaj.vm2.lib.jse.JavaInstance
 
 class LuaEntity(val entity: Entity): LuaUserdata(entity) {
+    private fun saturationHearts(player: Player): Double {
+        val food = player.foodData
+        if (!player.isAlive || food.foodLevel < 20 || food.saturationLevel <= 0f) return 0.0
+        if (player is ServerPlayer && !player.level().gameRules.get(GameRules.NATURAL_HEALTH_REGENERATION)) return 0.0
+        val missing = (player.maxHealth - player.health).toDouble()
+        if (missing <= 0) return 0.0
+
+        // Predict vanilla fast regeneration at rest without changing the player's food data.
+        val state = food as FoodDataAccessor
+        var exhaustion = state.neoScriptsExhaustion()
+        var timer = state.neoScriptsFoodTimer()
+        var saturation = food.saturationLevel.coerceAtMost(20f)
+        var healed = 0.0
+        while (saturation > 0f && healed < missing) {
+            if (exhaustion > 4f) {
+                exhaustion -= 4f
+                saturation -= 1f
+                if (saturation <= 0f) break
+            }
+            if (++timer < 10) continue
+            timer = 0
+            val cost = saturation.coerceAtMost(6f)
+            // Batch the last fractional unit to avoid unbounded loops for tiny Lua values.
+            if (cost < 1f && exhaustion <= 4f) {
+                val pulses = kotlin.math.floor((4.0 - exhaustion) / cost) + 1
+                healed += pulses * cost / 6.0
+                break
+            }
+            healed += cost / 6.0
+            exhaustion += cost
+        }
+        return minOf(healed, missing) / 2.0
+    }
+
     override fun get(key: LuaValue): LuaValue {
         return when (val field = key.tojstring()) {
             // Основная информация о сущности
@@ -211,6 +247,13 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
                     NIL
                 }
             }
+            "absorption" -> if (entity is LivingEntity) valueOf(entity.absorptionAmount.toDouble()) else NIL
+            "absorption_hearts", "absorptionHearts" ->
+                if (entity is LivingEntity) valueOf(entity.absorptionAmount / 2.0) else NIL
+            "saturation_hearts", "saturationHearts" ->
+                if (entity is Player) valueOf(saturationHearts(entity)) else NIL
+            "hunger" -> if (entity is Player) valueOf(entity.foodData.foodLevel) else NIL
+            "saturation" -> if (entity is Player) valueOf(entity.foodData.saturationLevel.toDouble()) else NIL
             "health" -> {
                 if (entity is LivingEntity) {
                     valueOf(entity.health.toDouble())
@@ -928,6 +971,18 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
             "health" -> {
                 if (entity is LivingEntity && value.isnumber()) {
                     entity.setHealth(value.todouble().toFloat().coerceIn(0f, entity.maxHealth))
+                }
+            }
+            "hunger", "saturation" -> {
+                if (entity !is Player || !value.isnumber()) return
+                val amount = value.todouble()
+                if (!amount.isFinite()) return
+                val food = entity.foodData
+                if (field == "hunger") {
+                    food.foodLevel = amount.toInt().coerceIn(0, 20)
+                    food.setSaturation(food.saturationLevel.coerceAtMost(food.foodLevel.toFloat()))
+                } else {
+                    food.setSaturation(amount.toFloat().coerceIn(0f, food.foodLevel.toFloat()))
                 }
             }
             "main_hand" -> {

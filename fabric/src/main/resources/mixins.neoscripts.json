@@ -16,6 +16,7 @@
     "WindowMixin",
     "YggdrasilSessionServiceMixin",
     "entity.EntityAccessor",
+    "entity.FoodDataAccessor",
     "entity.MixinEntity",
     "entity.MixinFireworkRocketEntity",
     "entity.MixinLivingEntity",
