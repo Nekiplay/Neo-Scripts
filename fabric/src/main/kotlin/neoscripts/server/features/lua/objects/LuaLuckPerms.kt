@@ -1,4 +1,4 @@
-package com.nekiplay.neoscripts.server.features.lua.objects
+﻿package com.nekiplay.neoscripts.server.features.lua.objects
 
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
 import net.luckperms.api.LuckPermsProvider
@@ -17,8 +17,7 @@ internal class LuaLuckPerms(
     private val onlinePlayer: (LuaValue) -> ServerPlayer?
 ) : LuaTable() {
     init {
-        for (method in listOf("isAvailable", "hasPermission", "groupHasPermission",
-            "getPrimaryGroup", "getGroups", "getPlayersInGroup")) {
+        for (method in listOf("isAvailable", "hasPermission", "groupHasPermission", "getPrimaryGroup", "getGroups", "getPlayersInGroup")) {
             set(method, object : VarArgFunction() {
                 override fun invoke(args: Varargs): Varargs {
                     val fallback = when (method) {
@@ -39,46 +38,45 @@ internal class LuaLuckPerms(
     }
 }
 
-// Keep API references out of LuaLuckPerms so the server can start without the mod.
-private object LuckPermsQueries {
-    private fun groups(user: User): Collection<Group> = user.getInheritedGroups(user.queryOptions)
+// A regular class keeps Kotlin reflection from treating this API adapter as an event singleton.
+private class LuckPermsQueries {
+    companion object {
+        private fun groups(user: User): Collection<Group> = user.getInheritedGroups(user.queryOptions)
 
-    fun query(
-        method: String, args: Varargs, server: MinecraftServer,
-        onlinePlayer: (LuaValue) -> ServerPlayer?, fallback: LuaValue
-    ): LuaValue {
-        val api = try {
-            LuckPermsProvider.get()
-        } catch (_: IllegalStateException) {
-            return fallback
-        }
-        val users = api.userManager
-        when (method) {
-            "isAvailable" -> return LuaValue.TRUE
-            "groupHasPermission" -> {
-                val group = api.groupManager.getGroup(args.checkjstring(1)) ?: return fallback
-                return LuaValue.valueOf(group.cachedData.permissionData.checkPermission(args.checkjstring(2)).asBoolean())
+        fun query(method: String, args: Varargs, server: MinecraftServer, onlinePlayer: (LuaValue) -> ServerPlayer?, fallback: LuaValue): LuaValue {
+            val api = try {
+                LuckPermsProvider.get()
+            } catch (_: IllegalStateException) {
+                return fallback
             }
-            "getPlayersInGroup" -> {
-                val group = api.groupManager.getGroup(args.checkjstring(1)) ?: return fallback
-                val result = LuaTable()
-                var index = 1
-                for (player in server.playerList.players) {
-                    val user = users.getUser(player.uuid) ?: continue
-                    if (groups(user).any { it.name == group.name }) result.set(index++, LuaEntity(player))
+            val users = api.userManager
+            when (method) {
+                "isAvailable" -> return LuaValue.TRUE
+                "groupHasPermission" -> {
+                    val group = api.groupManager.getGroup(args.checkjstring(1)) ?: return fallback
+                    return LuaValue.valueOf(group.cachedData.permissionData.checkPermission(args.checkjstring(2)).asBoolean())
                 }
-                return result
+                "getPlayersInGroup" -> {
+                    val group = api.groupManager.getGroup(args.checkjstring(1)) ?: return fallback
+                    val result = LuaTable()
+                    var index = 1
+                    for (player in server.playerList.players) {
+                        val user = users.getUser(player.uuid) ?: continue
+                        if (groups(user).any { it.name == group.name }) result.set(index++, LuaEntity(player))
+                    }
+                    return result
+                }
             }
-        }
-        val player = onlinePlayer(args.arg1()) ?: return fallback
-        val user = users.getUser(player.uuid) ?: return fallback
-        return when (method) {
-            "hasPermission" -> LuaValue.valueOf(user.cachedData.permissionData.checkPermission(args.checkjstring(2)).asBoolean())
-            "getPrimaryGroup" -> LuaValue.valueOf(user.primaryGroup)
-            "getGroups" -> LuaTable().apply {
-                groups(user).forEachIndexed { index, group -> set(index + 1, LuaValue.valueOf(group.name)) }
+            val player = onlinePlayer(args.arg1()) ?: return fallback
+            val user = users.getUser(player.uuid) ?: return fallback
+            return when (method) {
+                "hasPermission" -> LuaValue.valueOf(user.cachedData.permissionData.checkPermission(args.checkjstring(2)).asBoolean())
+                "getPrimaryGroup" -> LuaValue.valueOf(user.primaryGroup)
+                "getGroups" -> LuaTable().apply {
+                    groups(user).forEachIndexed { index, group -> set(index + 1, LuaValue.valueOf(group.name)) }
+                }
+                else -> fallback
             }
-            else -> fallback
         }
     }
 }
