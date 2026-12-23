@@ -1,7 +1,8 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.player
 
 import com.nekiplay.neoscripts.common.features.lua.bossBar
-import com.nekiplay.neoscripts.common.features.lua.textArg
+import com.nekiplay.neoscripts.common.features.lua.luaFn
+import com.nekiplay.neoscripts.common.features.lua.playerTool
 
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.PlayerMessageFunction
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.TitleFunction
@@ -51,6 +52,30 @@ import org.luaj.vm2.lib.VarArgFunction
 import org.luaj.vm2.lib.ZeroArgFunction
 import org.luaj.vm2.lib.jse.JavaInstance
 
+// Module lookups follow the current player. Entity lookups stay bound to the original viewer.
+internal fun localPlayerTool(name: String, viewer: net.minecraft.world.entity.player.Player? = null): LuaValue? {
+    fun current() = mc.player?.takeIf { viewer == null || it === viewer }
+    fun display(update: () -> Unit) = mc.execute { if (current() != null) update() }
+    return when (name) {
+        "actionBar" -> PlayerMessageFunction { text -> display { mc.gui.hud.setOverlayMessage(text, false) } }
+        "title" -> TitleFunction { title, subtitle ->
+            display {
+                mc.gui.hud.setSubtitle(subtitle)
+                mc.gui.hud.setTitle(title)
+            }
+        }
+        "closeInventory" -> luaFn {
+            display { mc.gui.screen()?.onClose() }
+            LuaValue.TRUE
+        }
+        "getPing" -> luaFn {
+            current()?.let { mc.connection?.getPlayerInfo(it.uuid)?.latency }?.let { LuaValue.valueOf(it) } ?: LuaValue.NIL
+        }
+        "getLocale" -> luaFn { LuaValue.valueOf(mc.options.languageCode) }
+        else -> playerTool(name, ::current) { packet -> display { mc.connection?.let { packet.handle(it) } } }
+    }
+}
+
 class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
     override fun call(): LuaValue {
         return this
@@ -79,9 +104,7 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
                     NIL
                 }
             }
-            key.type() == LuaValue.TSTRING -> functions[key] ?: com.nekiplay.neoscripts.common.features.lua.playerTool(
-                key.tojstring(), { mc.player }
-            ) { packet -> mc.execute { mc.connection?.let { packet.handle(it) } } } ?: NIL
+            key.type() == LuaValue.TSTRING -> functions[key] ?: localPlayerTool(key.tojstring()) ?: NIL
             else -> NIL
         }
     }
@@ -148,23 +171,6 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
             put(LuaValue.valueOf("raycastToEntity"), RayCastToEntityFunction())
             put(LuaValue.valueOf("raycastToBlocksFromId"), RayCastToBlocksFunction())
             put(LuaValue.valueOf("raycastToBlocksFromIdentifier"), RayCastToBlocksFromIdentifierFunction())
-            put(LuaValue.valueOf("actionBar"), PlayerMessageFunction { text ->
-                mc.execute { mc.gui.hud.setOverlayMessage(text, false) }
-            })
-            put(LuaValue.valueOf("title"), TitleFunction { title, subtitle ->
-                mc.execute {
-                    mc.gui.hud.setSubtitle(subtitle)
-                    mc.gui.hud.setTitle(title)
-                }
-            })
-            put(LuaValue.valueOf("closeInventory"), com.nekiplay.neoscripts.common.features.lua.luaFn {
-                mc.execute { mc.gui.screen()?.onClose() }
-                TRUE
-            })
-            put(LuaValue.valueOf("getPing"), com.nekiplay.neoscripts.common.features.lua.luaFn {
-                mc.player?.let { mc.connection?.getPlayerInfo(it.uuid)?.latency }?.let { valueOf(it) } ?: NIL
-            })
-            put(LuaValue.valueOf("getLocale"), com.nekiplay.neoscripts.common.features.lua.luaFn { valueOf(mc.options.languageCode) })
             put(LuaValue.valueOf("createBossBar"), owner.tools.bossBar { packet ->
                 mc.execute { mc.gui.hud.bossOverlay.update(packet) }
             })

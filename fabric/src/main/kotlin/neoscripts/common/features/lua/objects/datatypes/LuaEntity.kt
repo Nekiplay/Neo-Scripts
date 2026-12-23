@@ -580,13 +580,6 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
             "sendMessage" -> if (entity is ServerPlayer) PlayerMessageFunction { text ->
                 entity.sendSystemMessage(text)
             } else NIL
-            "actionBar" -> if (entity is ServerPlayer) PlayerMessageFunction { text ->
-                entity.connection.send(ClientboundSetActionBarTextPacket(text))
-            } else NIL
-            "title" -> if (entity is ServerPlayer) TitleFunction { title, subtitle ->
-                entity.connection.send(ClientboundSetSubtitleTextPacket(subtitle))
-                entity.connection.send(ClientboundSetTitleTextPacket(title))
-            } else NIL
             "teleport" -> TeleportFunction()
             "add_passenger", "addPassenger" -> AddPassengerFunction()
             "remove_passenger", "removePassenger" -> RemovePassengerFunction()
@@ -605,11 +598,23 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
                     valueOf(entity.chatVisibility.name)
                 else NIL
             }
-            else -> if (entity is ServerPlayer) {
-                com.nekiplay.neoscripts.server.features.lua.serverPlayerTool(entity, field)
-                    ?: com.nekiplay.neoscripts.common.features.lua.playerTool(field, { entity }) { entity.connection.send(it) }
-                    ?: super.get(key)
-            } else super.get(key)
+            else -> when {
+                entity is ServerPlayer -> when (field) {
+                    "actionBar" -> PlayerMessageFunction { text ->
+                        entity.connection.send(ClientboundSetActionBarTextPacket(text))
+                    }
+                    "title" -> TitleFunction { title, subtitle ->
+                        entity.connection.send(ClientboundSetSubtitleTextPacket(subtitle))
+                        entity.connection.send(ClientboundSetTitleTextPacket(title))
+                    }
+                    else -> com.nekiplay.neoscripts.server.features.lua.serverPlayerTool(entity, field)
+                        ?: com.nekiplay.neoscripts.common.features.lua.playerTool(field, { entity }) { entity.connection.send(it) }
+                        ?: super.get(key)
+                }
+                entity is Player && entity.level().isClientSide && entity === mc.player ->
+                    com.nekiplay.neoscripts.client.features.lua.objects.player.localPlayerTool(field, entity) ?: super.get(key)
+                else -> super.get(key)
+            }
         }
     }
 
