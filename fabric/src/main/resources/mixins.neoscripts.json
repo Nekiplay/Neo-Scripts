@@ -62,6 +62,9 @@
     "renderer.BlockEntityRenderStateAccessor"
   ],
   "client": [
+    "entity.MixinClientPlayerTravel",
+    "entity.MixinClientEntityVelocity",
+    "entity.MixinClientLivingEntityRotation",
     "EntityClickMixin",
     "FrustumInvoker",
     "NativeImageAccessor",

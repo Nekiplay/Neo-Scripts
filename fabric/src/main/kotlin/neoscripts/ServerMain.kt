@@ -3,6 +3,7 @@ package com.nekiplay.neoscripts
 import com.nekiplay.neoscripts.server.features.lua.ServerScriptCommands
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.nekiplay.neoscripts.client.events.main.Callback
 import com.nekiplay.neoscripts.client.events.main.EventBus
 import com.nekiplay.neoscripts.client.features.commands.impl.LuaCommand
 import com.nekiplay.neoscripts.common.features.lua.LuaManager
@@ -136,7 +137,7 @@ object ServerMain : ModInitializer {
             .scan()
             .use { result ->
 
-                for (classInfo in result.allClasses) {
+                for (classInfo in result.getClassesWithMethodAnnotation(Callback::class.java.name)) {
                     if (!classInfo.isStandardClass) continue
                     classes.add(classInfo.loadClass())
                 }

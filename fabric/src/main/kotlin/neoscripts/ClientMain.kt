@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts
 
+import com.nekiplay.neoscripts.client.events.main.Callback
 import com.nekiplay.neoscripts.client.events.main.EventBus
 import com.nekiplay.neoscripts.client.features.commands.impl.LuaCommand
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
@@ -123,7 +124,7 @@ object ClientMain : ClientModInitializer {
             .scan()
             .use { result ->
 
-                for (classInfo in result.allClasses) {
+                for (classInfo in result.getClassesWithMethodAnnotation(Callback::class.java.name)) {
                     if (!classInfo.isStandardClass) continue
                     classes.add(classInfo.loadClass())
                 }

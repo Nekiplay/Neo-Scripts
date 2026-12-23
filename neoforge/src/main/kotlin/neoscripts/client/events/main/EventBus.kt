@@ -19,7 +19,10 @@ object EventBus {
             if (
                 clazz.isInterface || Modifier.isAbstract(clazz.modifiers) || clazz.isAnnotation
             ) continue
-            val classInstance = clazz.kotlin.objectInstance
+            // Avoid Kotlin reflection for unrelated classes without event handlers.
+            val hasCallbacks = clazz.methods.any { it.isAnnotationPresent(Callback::class.java) }
+            if (!hasCallbacks) continue
+            val classInstance = runCatching { clazz.kotlin.objectInstance }.getOrNull()
             if (classInstance != null) register(classInstance)
         }
     }
