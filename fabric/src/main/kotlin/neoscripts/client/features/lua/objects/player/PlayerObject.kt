@@ -1,6 +1,7 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.player
 
 import com.nekiplay.neoscripts.client.features.lua.ClientMenu
+import com.nekiplay.neoscripts.client.features.lua.ClientSign
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.client.features.lua.objects.VisibleEntities
 import com.nekiplay.neoscripts.ClientMain.mc
@@ -83,6 +84,14 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
                 override fun invoke(args: Varargs) = ClientMenu.open(owner,
                     if (args.arg1() === this@PlayerObject) args.subargs(2) else args)
             }
+            val openSign = object : VarArgFunction() {
+                override fun invoke(args: Varargs): LuaValue {
+                    val start = if (args.arg1() === this@PlayerObject) 2 else 1
+                    return ClientSign.open(owner, args.arg(start), args.arg(start + 1))
+                }
+            }
+            put(valueOf("openSign"), openSign)
+            put(valueOf("openSignEditor"), openSign)
             put(valueOf("openContainer"), open)
             put(valueOf("openMenu"), open)
             put(valueOf("getOpenContainer"), object : VarArgFunction() {

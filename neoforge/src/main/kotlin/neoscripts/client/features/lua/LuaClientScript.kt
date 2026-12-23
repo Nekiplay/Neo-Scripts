@@ -108,6 +108,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     private val inventoryItemChangeCallbacks = ArrayList<LuaValue>()
     private val particleCallbacks = ArrayList<LuaValue>()
     private val soundCallbacks = ArrayList<LuaValue>()
+    private val signCallbacks = ArrayList<LuaValue>()
     private val menuCallbacks = InventoryEvent.entries.associateWith { ArrayList<LuaValue>() }
     private val slotClicksCallbacks get() = menuCallbacks.getValue(InventoryEvent.CLICK)
     private val titleCallbacks = ArrayList<LuaValue>()
@@ -188,7 +189,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
 
     private fun registerEventRegistrationFunctions() {
         entityCallbacks.install()
-        for ((event, callbacks) in menuCallbacks) {
+        fun registerBindings(name: String, callbacks: ArrayList<LuaValue>) {
             fun binding(add: Boolean) = object : OneArgFunction() {
                 override fun call(callback: LuaValue): LuaValue {
                     if (!callback.isfunction()) return FALSE
@@ -197,13 +198,15 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
                     })
                 }
             }
-            val name = event.apiName
             scriptGlobals.set("on$name", binding(true))
             for (suffix in listOf("", "Callback")) {
                 scriptGlobals.set("register$name$suffix", binding(true))
                 scriptGlobals.set("unregister$name$suffix", binding(false))
             }
         }
+        for ((event, callbacks) in menuCallbacks) registerBindings(event.apiName, callbacks)
+        registerBindings("SignUpdate", signCallbacks)
+        registerBindings("SignSubmit", signCallbacks)
         scriptGlobals.set("registerUnloadCallback", object : OneArgFunction() {
             override fun call(callback: LuaValue): LuaValue {
                 if (!callback.isfunction()) return FALSE
@@ -1160,6 +1163,23 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     val hasLuaInvokeCallbacks: Boolean get() = synchronized(callbacksLock) { luaInvokeCallbacks.isNotEmpty() }
 
     // Event handlers
+    internal fun signUpdate(player: net.minecraft.client.player.LocalPlayer, id: Int, tag: LuaValue, lines: Array<String>) {
+        val callbacks = synchronized(callbacksLock) { signCallbacks.toList() }
+        for (callback in callbacks) {
+            val data = LuaValue.tableOf()
+            data.set("player", LuaEntity(player))
+            data.set("world", WorldObject())
+            data.set("id", LuaValue.valueOf(id))
+            data.set("tag", tag)
+            data.set("lines", LuaValue.listOf(lines.map { LuaValue.valueOf(it) }.toTypedArray()))
+            try {
+                callback.call(data)
+            } catch (e: Exception) {
+                ClientMain.LOGGER?.error("Error in sign update callback in $scriptName", e)
+            }
+        }
+    }
+
     internal fun menuEvent(event: InventoryEvent, menu: ClientMenu, fill: (LuaValue) -> Unit): Boolean {
         val callbacks = synchronized(callbacksLock) { menuCallbacks.getValue(event).toList() }
         var allow = true
@@ -1936,6 +1956,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         // Очищаем библиотеки
         threadLib?.stopAllThreads()
         net.minecraft.client.Minecraft.getInstance().execute {
+            val screen = net.minecraft.client.Minecraft.getInstance().gui.screen()
+            if (screen is ClientSign && screen.owner === this) screen.cancel()
             ClientMenu.current()?.takeIf { it.owner === this }?.close()
         }
         tcpLib?.cleanup()
@@ -1973,6 +1995,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             commandSuggestionsCallbacks.clear()
             soundCallbacks.clear()
             imguiInitCallbacks.clear()
+            signCallbacks.clear()
             menuCallbacks.values.forEach { it.clear() }
             clientSidePlayerSetPositionCallbacks.clear()
             titleCallbacks.clear()

@@ -2,6 +2,7 @@ package com.nekiplay.neoscripts.client.features.lua.objects.player
 
 import com.nekiplay.neoscripts.ClientMain.mcSafe as mc
 import com.nekiplay.neoscripts.common.mixins.gui.AbstractSignEditScreenAccessor
+import com.nekiplay.neoscripts.client.features.lua.ClientSign
 import com.nekiplay.neoscripts.common.mixins.gui.AnvilScreenAccessor
 import com.nekiplay.neoscripts.client.sugar.getFormattedString
 import com.nekiplay.neoscripts.client.sugar.isItem
@@ -170,6 +171,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
     private class DoneSignFunction : ZeroArgFunction() {
         override fun call(): LuaValue {
             val screen = mc.gui.screen()
+            if (screen is ClientSign) return valueOf(screen.submit())
             if (screen is SignEditScreen) {
                 val sign = screen as AbstractSignEditScreenAccessor
 
@@ -193,7 +195,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
 
     private class SetSignTextFunction : TwoArgFunction() {
         override fun call(arg: LuaValue, arg2: LuaValue): LuaValue {
-            if (arg.isnumber() && arg2.isstring()) {
+            if (arg.isint() && arg.toint() in 0..3 && arg2.isstring()) {
                 val screen = mc.gui.screen()
                 if (screen is SignEditScreen) {
                     val sign = screen as AbstractSignEditScreenAccessor
@@ -209,7 +211,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
 
     private class GetSignTextFunction : OneArgFunction() {
         override fun call(arg: LuaValue): LuaValue {
-            if (arg.isnumber()) {
+            if (arg.isint() && arg.toint() in 0..3) {
                 val screen = mc.gui.screen()
                 if (screen is SignEditScreen) {
                     val sign = screen as AbstractSignEditScreenAccessor
@@ -224,7 +226,8 @@ import org.luaj.vm2.lib.ZeroArgFunction
 
     private class CloseScreenFunction : ZeroArgFunction() {
         override fun call(): LuaValue {
-            mc.player?.closeContainer()
+            val screen = mc.gui.screen()
+            if (screen is ClientSign) screen.cancel() else mc.player?.closeContainer()
             return TRUE
         }
     }

@@ -59,6 +59,7 @@
     "gui.AbstractContainerScreenMixin",
     "gui.LocalAnvilMixin",
     "gui.AbstractSignEditScreenAccessor",
+    "gui.LocalSignMixin",
     "minecraft.LevelRendererAccessor",
     "minecraft.MouseHandlerAccessor",
     "renderer.GpuDeviceAccessor"
