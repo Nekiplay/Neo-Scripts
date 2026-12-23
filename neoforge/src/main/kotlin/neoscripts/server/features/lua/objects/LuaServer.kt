@@ -44,6 +44,8 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
         }
     }
 
+    private val luckPerms by lazy { LuaLuckPerms(server, ::onlinePlayer) }
+
     override fun typename(): String = "luaserver"
     override fun tojstring(): String = "LuaServer"
     override fun isnil(): Boolean = false
@@ -86,6 +88,11 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             "getMspt", "getMSPT" -> GetMspt()
             "gameRule", "gamerule", "getGameRule", "setGameRule" -> GameRuleFunction()
             "difficulty", "getDifficulty", "setDifficulty" -> DifficultyFunction()
+            "luckPerms", "luckperms" -> luckPerms
+            "getWorldFolder" -> object : ZeroArgFunction() {
+                override fun call(): LuaValue = server?.getWorldPath(LevelResource.ROOT)
+                    ?.let { valueOf(it.toAbsolutePath().normalize().toString()) } ?: NIL
+            }
             "getRootLevelPath" -> GetRootLevelPath()
             "saveAll" -> SaveAll()
             "stop" -> Stop()

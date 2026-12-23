@@ -68,6 +68,7 @@ subprojects {
 
     dependencies {
         compileOnly("org.jetbrains:annotations:26.0.1")
+        compileOnly("net.luckperms:api:5.5")
     }
 }
 

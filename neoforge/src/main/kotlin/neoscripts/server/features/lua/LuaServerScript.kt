@@ -658,6 +658,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
 
         val module: LuaValue = when (name.lowercase()) {
             "scoreboard" -> server?.let { LuaScoreboard(it.scoreboard) } ?: return null
+            "luckperms" -> LuaServer(server, this@LuaServerScript).get("luckPerms")
             "server" -> {
                 LuaServer(server, this@LuaServerScript)
             }
