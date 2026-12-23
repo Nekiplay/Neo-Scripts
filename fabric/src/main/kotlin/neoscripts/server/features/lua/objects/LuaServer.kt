@@ -1,5 +1,8 @@
 package com.nekiplay.neoscripts.server.features.lua.objects
 
+import com.nekiplay.neoscripts.common.features.lua.bossBar
+import com.nekiplay.neoscripts.common.features.lua.textArg
+
 import com.nekiplay.neoscripts.server.features.lua.ServerResourcePacks
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaScoreboard
 import com.nekiplay.neoscripts.server.features.lua.LuaServerScript
@@ -76,14 +79,58 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             "isBanned" -> PlayerAction("isBanned")
             "sendResourcePack", "pushResourcePack" -> SendResourcePack()
             "removeResourcePack", "popResourcePack" -> RemoveResourcePack()
+            "openBook", "readBook" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
+                val player = onlinePlayer(args.arg1()) ?: return@luaFn NIL
+                LuaEntity(player).get(key).call(args.arg(2))
+            }
+            "openBookEditor" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
+                val player = onlinePlayer(args.arg1()) ?: return@luaFn NIL
+                com.nekiplay.neoscripts.server.features.lua.ServerBooks.prompt(owner ?: return@luaFn NIL, player, args.arg(2), args.arg(3), args.optboolean(4, false))
+            }
             "openSign", "openSignEditor" -> OpenSign()
             "openContainer", "openMenu" -> OpenContainer()
             "getOpenContainer" -> GetOpenContainer()
             "executePlayerCommand", "executeCommandAsPlayer" -> ExecutePlayerCommand()
+            "runLater", "runRepeating" -> owner?.tools?.timer(key.tojstring() == "runRepeating") ?: NIL
+            "getOfflinePlayer" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
+                val uuid = UUID.fromString(args.checkjstring(1))
+                val profile = server?.services()?.nameToIdCache()?.get(uuid)?.orElse(null) ?: return@luaFn NIL
+                tableOf().apply {
+                    set("name", profile.name())
+                    set("uuid", uuid.toString())
+                    set("online", valueOf(server.playerList.getPlayer(uuid) != null))
+                }
+            }
+            "whitelist" -> tableOf().apply {
+                for (op in listOf("add", "remove", "contains")) {
+                    set(op, com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
+                        val profile = server?.services()?.nameToIdCache()?.get(args.checkjstring(1))?.orElse(null) ?: return@luaFn FALSE
+                        val list = server.playerList.whiteList
+                        when (op) {
+                            "add" -> list.add(net.minecraft.server.players.UserWhiteListEntry(profile))
+                            "remove" -> list.remove(profile)
+                        }
+                        valueOf(list.isWhiteListed(profile) == (op != "remove"))
+                    })
+                }
+            }
+            "createBossBar" -> owner?.tools?.bossBar() ?: NIL
+            "broadcastTitle", "broadcastActionBar" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
+                val message = args.arg1().textArg()
+                val subtitle = if (args.arg(2).isnil()) Component.empty() else args.arg(2).textArg()
+                for (p in server?.playerList?.players.orEmpty()) {
+                    if (key.tojstring() == "broadcastTitle") {
+                        p.connection.send(net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket(subtitle))
+                        p.connection.send(net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(message))
+                    } else p.connection.send(net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(message))
+                }
+                TRUE
+            }
             "broadcast" -> Broadcast()
             "executeCommand", "runCommand" -> ExecuteConsoleCommand()
             "schedule" -> Schedule()
-            "runTask" -> RunTask()
+            "runAsync" -> owner?.tools?.async ?: NIL
+            "runTask", "runSync" -> RunTask()
             "getTps", "getTPS" -> GetTps()
             "getMspt", "getMSPT" -> GetMspt()
             "gameRule", "gamerule", "getGameRule", "setGameRule" -> GameRuleFunction()
@@ -262,7 +309,7 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             val world = arg?.optjstring("minecraft:overworld") ?: return NIL
             val dim = ResourceKey.create(Registries.DIMENSION, Identifier.parse(world));
 
-            return ServerWorldObject(server?.getLevel(dim))
+            return ServerWorldObject(server?.getLevel(dim), owner)
         }
     }
 
@@ -271,7 +318,7 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
         override fun call(): LuaValue {
             val table = tableOf()
             server?.allLevels?.forEachIndexed { index, level ->
-                table.set(index + 1, ServerWorldObject(level))
+                table.set(index + 1, ServerWorldObject(level, owner))
             }
             return table
         }

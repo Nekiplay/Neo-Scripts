@@ -69,7 +69,7 @@ internal class EntityCallbacks(private val script: Script, private val serverSid
         for (callback in event.listeners) {
             try {
                 val result = callback.call(data)
-                if (result.isboolean() && !result.toboolean()) allow = false
+                if (!applyReply(result, data)) allow = false
             } catch (e: Exception) {
                 ServerMain.LOGGER?.error("Error in " + event.name + " in " + script.scriptName, e)
             }

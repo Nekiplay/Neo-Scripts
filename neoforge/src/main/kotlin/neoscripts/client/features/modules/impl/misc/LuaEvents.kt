@@ -509,7 +509,11 @@ object LuaEvents : ClientModule() {
         packetReceiverRegistered = true
         // Payload-тип и транспорт регистрируются в NeoNetwork (общий mod-bus),
         // здесь только диспетчеризация полученных данных в Lua-скрипты.
-        LuaPacketRouter.clientHandler = { channel, json ->
+        LuaPacketRouter.clientHandler = handler@{ channel, json ->
+            if (channel == com.nekiplay.neoscripts.common.features.lua.Books.CHANNEL) {
+                com.nekiplay.neoscripts.client.features.lua.ClientBooks.receive(json)
+                return@handler
+            }
             LUA_MANAGER?.scripts?.values?.forEach { script ->
                 if (script is LuaClientScript && script.hasCustomPacketCallbacks) {
                     try { script.onCustomPacket(channel, json) } catch (_: Exception) {}

@@ -524,6 +524,10 @@ object LuaEvents : ClientModule() {
                 val channel = payload.channel
                 val json = payload.json
                 context.client().execute {
+                    if (channel == com.nekiplay.neoscripts.common.features.lua.Books.CHANNEL) {
+                        com.nekiplay.neoscripts.client.features.lua.ClientBooks.receive(json)
+                        return@execute
+                    }
                     LUA_MANAGER?.scripts?.values?.forEach { script ->
                         if (script is LuaClientScript && script.hasCustomPacketCallbacks) {
                             try { script.onCustomPacket(channel, json) } catch (_: Exception) {}

@@ -1,5 +1,7 @@
 package com.nekiplay.neoscripts.client.features.lua
 
+import com.nekiplay.neoscripts.common.features.lua.cancelled
+
 import com.nekiplay.neoscripts.common.features.lua.InventoryEvent
 import com.nekiplay.neoscripts.common.features.lua.EntityCallbacks
 import com.mojang.brigadier.CommandDispatcher
@@ -108,6 +110,9 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     private val inventoryItemChangeCallbacks = ArrayList<LuaValue>()
     private val particleCallbacks = ArrayList<LuaValue>()
     private val soundCallbacks = ArrayList<LuaValue>()
+    internal val tools = com.nekiplay.neoscripts.common.features.lua.ScriptTools {
+        ClientMain.LOGGER?.error("Lua callback failed in $scriptName", it)
+    }
     private val signCallbacks = ArrayList<LuaValue>()
     private val menuCallbacks = InventoryEvent.entries.associateWith { ArrayList<LuaValue>() }
     private val slotClicksCallbacks get() = menuCallbacks.getValue(InventoryEvent.CLICK)
@@ -205,6 +210,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             }
         }
         for ((event, callbacks) in menuCallbacks) registerBindings(event.apiName, callbacks)
+        tools.install(scriptGlobals, listOf("PlayerChat", "PlayerCommand", "SystemMessage", "EntityDamage", "PlayerDamage"))
         registerBindings("SignUpdate", signCallbacks)
         registerBindings("SignSubmit", signCallbacks)
         scriptGlobals.set("registerUnloadCallback", object : OneArgFunction() {
@@ -1192,7 +1198,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             data.set("container", menu.handle)
             fill(data)
             try {
-                if (callback.call(data) == LuaValue.FALSE) allow = false
+                if (callback.call(data).cancelled()) allow = false
             } catch (e: Exception) {
                 ClientMain.LOGGER?.error("Error in ${event.apiName} callback in $scriptName", e)
             }
@@ -1230,7 +1236,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
                 val res = callback.call(LuaValue.valueOf(slot),
                     LuaItemStack(stack)
                 )
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1249,7 +1255,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(LuaValue.valueOf(text))
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1268,7 +1274,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(LuaValue.valueOf(text), LuaValue.valueOf(isSubTitle))
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1296,7 +1302,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
                 t.set("on_ground", LuaValue.valueOf(isOnGround))
 
                 val res = callback.call(t)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1330,7 +1336,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(t)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1359,7 +1365,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(t)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1383,7 +1389,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(t)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1407,7 +1413,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(t)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1431,7 +1437,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(t)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1442,6 +1448,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     }
 
     fun onClientTick() {
+        tools.advance()
         val callbacks = synchronized(callbacksLock) {
             clientTickCallbacks.toTypedArray()
         }
@@ -1507,8 +1514,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(LuaValue.valueOf(key), LuaValue.valueOf(type.name))
-                if (res.isboolean()) {
-                    if (!res.toboolean()) {
+                if (res.isboolean() || res.istable()) {
+                    if (res.cancelled()) {
                         allow = false
                     }
                 }
@@ -1527,8 +1534,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(LuaValue.valueOf(text), LuaValue.valueOf(overlay), LuaValue.valueOf(json))
-                if (res.isboolean()) {
-                    if (!res.toboolean()) {
+                if (res.isboolean() || res.istable()) {
+                    if (res.cancelled()) {
                         allow = false
                     }
                 }
@@ -1547,8 +1554,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(LuaValue.valueOf(text))
-                if (res.isboolean()) {
-                    if (!res.toboolean()) {
+                if (res.isboolean() || res.istable()) {
+                    if (res.cancelled()) {
                         allow = false
                     }
                 }
@@ -1567,8 +1574,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(LuaValue.valueOf(text))
-                if (res.isboolean()) {
-                    if (!res.toboolean()) {
+                if (res.isboolean() || res.istable()) {
+                    if (res.cancelled()) {
                         allow = false
                     }
                 }
@@ -1587,8 +1594,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(table)
-                if (res.isboolean()) {
-                    if (!res.toboolean()) {
+                if (res.isboolean() || res.istable()) {
+                    if (res.cancelled()) {
                         allow = false
                     }
                 }
@@ -1657,8 +1664,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(LuaValue.valueOf(yaw.toDouble()), LuaValue.valueOf(pitch.toDouble()))
-                if (res.isboolean()) {
-                    if (!res.toboolean()) {
+                if (res.isboolean() || res.istable()) {
+                    if (res.cancelled()) {
                         allow = false
                     }
                 }
@@ -1740,6 +1747,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
                 djlLibrary!!
                 //scriptGlobals.get("djl")
             }
+            "storage" -> com.nekiplay.neoscripts.common.features.lua.ScriptStorage.open(
+                net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath().resolve("config/neoscripts/data"), scriptName)
             "json" -> {
                 JsonLib()
             }
@@ -1850,8 +1859,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         for (callback in callbacks) {
             try {
                 val res = callback.call(LuaValue.valueOf(x), LuaValue.valueOf(y), LuaValue.valueOf(z))
-                if (res.isboolean()) {
-                    if (!res.toboolean()) {
+                if (res.isboolean() || res.istable()) {
+                    if (res.cancelled()) {
                         allow = false
                     }
                 }
@@ -1875,8 +1884,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
                         chunk
                     )
                 )
-                if (res.isboolean()) {
-                    if (!res.toboolean()) {
+                if (res.isboolean() || res.istable()) {
+                    if (res.cancelled()) {
                         allow = false
                     }
                 }
@@ -1900,8 +1909,8 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
                         chunk
                     )
                 )
-                if (res.isboolean()) {
-                    if (!res.toboolean()) {
+                if (res.isboolean() || res.istable()) {
+                    if (res.cancelled()) {
                         allow = false
                     }
                 }
@@ -1995,6 +2004,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             commandSuggestionsCallbacks.clear()
             soundCallbacks.clear()
             imguiInitCallbacks.clear()
+            tools.clear()
             signCallbacks.clear()
             menuCallbacks.values.forEach { it.clear() }
             clientSidePlayerSetPositionCallbacks.clear()

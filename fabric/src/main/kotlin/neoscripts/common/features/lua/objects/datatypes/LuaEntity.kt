@@ -45,6 +45,9 @@ import net.minecraft.resources.Identifier
 import com.nekiplay.neoscripts.common.mixins.entity.FoodDataAccessor
 import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
 import net.minecraft.util.Brightness
 import net.minecraft.util.ProblemReporter
 import net.minecraft.world.InteractionHand
@@ -574,6 +577,16 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
             "scoreboard" -> {
                 if (entity is Player) LuaScoreboard(entity.level().scoreboard) else NIL
             }
+            "sendMessage" -> if (entity is ServerPlayer) PlayerMessageFunction { text ->
+                entity.sendSystemMessage(text)
+            } else NIL
+            "actionBar" -> if (entity is ServerPlayer) PlayerMessageFunction { text ->
+                entity.connection.send(ClientboundSetActionBarTextPacket(text))
+            } else NIL
+            "title" -> if (entity is ServerPlayer) TitleFunction { title, subtitle ->
+                entity.connection.send(ClientboundSetSubtitleTextPacket(subtitle))
+                entity.connection.send(ClientboundSetTitleTextPacket(title))
+            } else NIL
             "teleport" -> TeleportFunction()
             "add_passenger", "addPassenger" -> AddPassengerFunction()
             "remove_passenger", "removePassenger" -> RemovePassengerFunction()
@@ -592,7 +605,11 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
                     valueOf(entity.chatVisibility.name)
                 else NIL
             }
-            else -> super.get(key)
+            else -> if (entity is ServerPlayer) {
+                com.nekiplay.neoscripts.server.features.lua.serverPlayerTool(entity, field)
+                    ?: com.nekiplay.neoscripts.common.features.lua.playerTool(field, { entity }) { entity.connection.send(it) }
+                    ?: super.get(key)
+            } else super.get(key)
         }
     }
 

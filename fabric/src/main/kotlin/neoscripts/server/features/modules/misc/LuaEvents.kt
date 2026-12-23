@@ -1,4 +1,4 @@
-﻿package com.nekiplay.neoscripts.server.features.modules.misc
+package com.nekiplay.neoscripts.server.features.modules.misc
 
 import com.nekiplay.neoscripts.server.features.lua.ServerSigns
 import net.minecraft.world.phys.Vec3
@@ -79,6 +79,7 @@ object LuaEvents : ServerModule() {
         }
         ServerTickEvents.END_SERVER_TICK.register { server ->
             ServerSigns.tick()
+            com.nekiplay.neoscripts.server.features.lua.ServerBooks.tick()
             val subscribers = ServerMain.LUA_MANAGER?.scripts?.values?.mapNotNull {
                 (it as? LuaServerScript)?.entityCallbacks
             }.orEmpty()
@@ -467,6 +468,10 @@ object LuaEvents : ServerModule() {
                 val player = context.player()
                 if (!player.level().isClientSide) {
                     context.server().execute {
+                        if (channel == com.nekiplay.neoscripts.common.features.lua.Books.CHANNEL) {
+                            com.nekiplay.neoscripts.server.features.lua.ServerBooks.receive(player, json)
+                            return@execute
+                        }
                         ServerMain.LUA_MANAGER?.scripts?.values?.forEach { script ->
                             if (script is LuaServerScript && script.hasCustomPacketCallbacks) {
                                 try {

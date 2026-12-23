@@ -1,5 +1,11 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.player
 
+import com.nekiplay.neoscripts.common.features.lua.bossBar
+import com.nekiplay.neoscripts.common.features.lua.textArg
+
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.PlayerMessageFunction
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.TitleFunction
+
 import com.nekiplay.neoscripts.client.features.lua.ClientMenu
 import com.nekiplay.neoscripts.client.features.lua.ClientSign
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
@@ -73,7 +79,9 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
                     NIL
                 }
             }
-            key.type() == LuaValue.TSTRING -> functions[key] ?: NIL
+            key.type() == LuaValue.TSTRING -> functions[key] ?: com.nekiplay.neoscripts.common.features.lua.playerTool(
+                key.tojstring(), { mc.player }
+            ) { packet -> mc.execute { mc.connection?.let { packet.handle(it) } } } ?: NIL
             else -> NIL
         }
     }
@@ -90,6 +98,11 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
                     return ClientSign.open(owner, args.arg(start), args.arg(start + 1))
                 }
             }
+            put(valueOf("openBookEditor"), com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
+                if (mc.player == null) return@luaFn FALSE
+                com.nekiplay.neoscripts.client.features.lua.ClientBooks.prompt(owner, null, args.arg(2), com.nekiplay.neoscripts.common.features.lua.Books.pages(args.arg1()).map { it.string })
+                TRUE
+            })
             put(valueOf("openSign"), openSign)
             put(valueOf("openSignEditor"), openSign)
             put(valueOf("openContainer"), open)
@@ -135,6 +148,34 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
             put(LuaValue.valueOf("raycastToEntity"), RayCastToEntityFunction())
             put(LuaValue.valueOf("raycastToBlocksFromId"), RayCastToBlocksFunction())
             put(LuaValue.valueOf("raycastToBlocksFromIdentifier"), RayCastToBlocksFromIdentifierFunction())
+            put(LuaValue.valueOf("actionBar"), PlayerMessageFunction { text ->
+                mc.execute { mc.gui.hud.setOverlayMessage(text, false) }
+            })
+            put(LuaValue.valueOf("title"), TitleFunction { title, subtitle ->
+                mc.execute {
+                    mc.gui.hud.setSubtitle(subtitle)
+                    mc.gui.hud.setTitle(title)
+                }
+            })
+            put(LuaValue.valueOf("closeInventory"), com.nekiplay.neoscripts.common.features.lua.luaFn {
+                mc.execute { mc.gui.screen()?.onClose() }
+                TRUE
+            })
+            put(LuaValue.valueOf("getPing"), com.nekiplay.neoscripts.common.features.lua.luaFn {
+                mc.player?.let { mc.connection?.getPlayerInfo(it.uuid)?.latency }?.let { valueOf(it) } ?: NIL
+            })
+            put(LuaValue.valueOf("getLocale"), com.nekiplay.neoscripts.common.features.lua.luaFn { valueOf(mc.options.languageCode) })
+            put(LuaValue.valueOf("createBossBar"), owner.tools.bossBar { packet ->
+                mc.execute { mc.gui.hud.bossOverlay.update(packet) }
+            })
+            put(LuaValue.valueOf("runAsync"), owner.tools.async)
+            put(LuaValue.valueOf("runSync"), com.nekiplay.neoscripts.common.features.lua.luaFn {
+                val callback = it.checkfunction(1)
+                mc.execute { callback.call() }
+                TRUE
+            })
+            put(LuaValue.valueOf("runLater"), owner.tools.timer(false))
+            put(LuaValue.valueOf("runRepeating"), owner.tools.timer(true))
             put(LuaValue.valueOf("getTitle"), GetTitleFunction())
             put(LuaValue.valueOf("getSubTitle"), GetSubTitleFunction())
             put(LuaValue.valueOf("getActionBar"), GetActionBarFunction())

@@ -19,6 +19,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ServerInventoryMixin {
     @Shadow public ServerPlayer player;
 
+    @Inject(method = "handleContainerClose", cancellable = true, at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/server/level/ServerPlayer;doCloseContainer()V"))
+    private void neoScripts$beforeClose(net.minecraft.network.protocol.game.ServerboundContainerClosePacket packet, CallbackInfo ci) {
+        if (!com.nekiplay.neoscripts.server.features.lua.ServerHooks.beforeClose(player, packet.getContainerId())) ci.cancel();
+    }
+
     @Inject(method = "handleRenameItem", cancellable = true, at = @At(value = "INVOKE",
         target = "Lnet/minecraft/world/inventory/AnvilMenu;setItemName(Ljava/lang/String;)Z"))
     private void neoScriptsRename(ServerboundRenameItemPacket packet, CallbackInfo ci) {

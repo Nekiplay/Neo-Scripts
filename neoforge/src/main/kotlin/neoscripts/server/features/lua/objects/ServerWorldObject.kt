@@ -83,7 +83,8 @@ import net.minecraft.world.entity.Relative
 import java.util.EnumSet
 import java.util.UUID
 
-class ServerWorldObject(val level: ServerLevel?) : LuaUserdata(level) {
+class ServerWorldObject @JvmOverloads constructor(val level: ServerLevel?,
+    private val owner: com.nekiplay.neoscripts.server.features.lua.LuaServerScript? = null) : LuaUserdata(level) {
     override fun call(): LuaValue {
         return this
     }
@@ -314,6 +315,7 @@ class ServerWorldObject(val level: ServerLevel?) : LuaUserdata(level) {
 
     private val functions: Map<LuaValue, LuaValue> by lazy {
         buildMap {
+            level?.let { put(valueOf("createRegion"), com.nekiplay.neoscripts.server.features.lua.regionFactory(it, owner)) }
             put(valueOf("getBlock"), GetBlockFunction())
             put(valueOf("getBlockState"), GetBlockFunction())
             put(valueOf("getBlockEntity"), GetBlockEntityFunction())

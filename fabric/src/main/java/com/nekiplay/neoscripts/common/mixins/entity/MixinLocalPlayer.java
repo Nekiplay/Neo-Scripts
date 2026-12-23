@@ -24,6 +24,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LocalPlayer.class)
 public abstract class MixinLocalPlayer extends AbstractClientPlayer {
+    @Inject(method = "openItemGui", at = @At("HEAD"), cancellable = true)
+    private void neoScripts$book(net.minecraft.world.item.ItemStack stack, net.minecraft.world.InteractionHand hand, CallbackInfo ci) {
+        if (stack.has(net.minecraft.core.component.DataComponents.WRITABLE_BOOK_CONTENT) &&
+                !com.nekiplay.neoscripts.client.features.lua.ClientBooks.opening(stack)) ci.cancel();
+    }
 
 
     @Shadow

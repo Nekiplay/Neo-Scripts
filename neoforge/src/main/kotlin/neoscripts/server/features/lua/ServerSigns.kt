@@ -118,16 +118,58 @@ object ServerSigns {
 
     // Vanilla invokes updateSignText on the server thread after filtering the four lines.
     @JvmStatic
-    fun submit(player: ServerPlayer, packet: ServerboundSignUpdatePacket, lines: List<FilteredText>): Boolean {
-        val prompt = pending[player] ?: return false
-        if (prompt.waitingText != null || packet.pos != prompt.pos || player.level() !== prompt.level || !packet.isFrontText) return false
-        pending.remove(player)
-        restore(player, prompt)
-        if (player.isAlive && !player.isRemoved && lines.size == 4 && prompt.level.gameTime - prompt.started < 1200) {
-            val values = lines.map { if (player.isTextFilteringEnabled) it.filteredOrEmpty() else it.raw() }
-            prompt.owner.signUpdate(player, prompt.id, prompt.tag, values)
+    fun submit(player: ServerPlayer, packet: ServerboundSignUpdatePacket, lines: List<FilteredText>): List<FilteredText>? {
+        if (lines.size != 4 || !player.isAlive || player.isRemoved) return null
+        val values = lines.map { if (player.isTextFilteringEnabled) it.filteredOrEmpty() else it.raw() }
+        fun replacement(data: LuaValue): List<String> {
+            val text = data.get("lines")
+            return values.mapIndexed { i, value ->
+                if (text.istable() && text.get(i + 1).isstring()) text.get(i + 1).tojstring().take(384) else value
+            }
         }
-        return true
+        val prompt = pending[player]
+        if (prompt != null && prompt.waitingText == null && packet.pos == prompt.pos &&
+            player.level() === prompt.level && packet.isFrontText) {
+            val data = ServerHooks.event(player)
+            data.set("lines", LuaValue.listOf(values.map { LuaValue.valueOf(it) }.toTypedArray()))
+            data.set("id", LuaValue.valueOf(prompt.id))
+            data.set("tag", prompt.tag)
+            val allowed = prompt.owner.tools.fire("BeforeSignClose", data)
+            if (pending[player] !== prompt) return null
+            val result = replacement(data)
+            if (!allowed && prompt.level.gameTime - prompt.started < 1200) {
+                var text = SignText()
+                result.forEachIndexed { index, value -> text = text.setMessage(index, Component.literal(value)) }
+                prompt.waitingText = text
+                show(player, prompt)
+                return null
+            }
+            pending.remove(player)
+            restore(player, prompt)
+            if (allowed && prompt.level.gameTime - prompt.started < 1200)
+                prompt.owner.signUpdate(player, prompt.id, prompt.tag, result)
+            return null
+        }
+        if (!player.level().hasChunkAt(packet.pos)) return lines
+        val sign = player.level().getBlockEntity(packet.pos) as? SignBlockEntity
+        if (sign?.playerWhoMayEdit == player.uuid && !sign.isWaxed && !sign.playerIsTooFarAwayToEdit(player.uuid)) {
+            val data = ServerHooks.event(player)
+            data.set("lines", LuaValue.listOf(lines.map {
+                LuaValue.valueOf(if (player.isTextFilteringEnabled) it.filteredOrEmpty() else it.raw())
+            }.toTypedArray()))
+            data.set("front", LuaValue.valueOf(packet.isFrontText))
+            data.set("x", LuaValue.valueOf(packet.pos.x))
+            data.set("y", LuaValue.valueOf(packet.pos.y))
+            data.set("z", LuaValue.valueOf(packet.pos.z))
+            if (!ServerHooks.fire("BeforeSignClose", data)) {
+                player.connection.send(ClientboundOpenSignEditorPacket(packet.pos, packet.isFrontText))
+                return null
+            }
+            val result = replacement(data)
+            ServerHooks.fire("SignClose", data)
+            return result.mapIndexed { i, line -> if (line == values[i]) lines[i] else FilteredText.passThrough(line) }
+        }
+        return lines
     }
 
     fun tick() {

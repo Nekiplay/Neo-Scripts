@@ -16,7 +16,7 @@ object NeoNetwork {
     @JvmStatic
     fun register(modEventBus: IEventBus) {
         modEventBus.addListener { event: RegisterPayloadHandlersEvent ->
-            val registrar = event.registrar(VERSION)
+            val registrar = event.registrar(VERSION).optional()
 
             registrar.playToClient(
                 NeoLuaS2CPayload.TYPE,

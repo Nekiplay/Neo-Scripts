@@ -18,6 +18,12 @@ public abstract class MixinPlayer  {
     private final Player me = (Player) ((Object) this);
 
 
+    @Inject(method = "dropEquipment", at = @At("HEAD"), cancellable = true)
+    private void neoScripts$keepInventory(net.minecraft.server.level.ServerLevel level, CallbackInfo ci) {
+        if ((Object)this instanceof net.minecraft.server.level.ServerPlayer player &&
+                com.nekiplay.neoscripts.server.features.lua.ServerHooks.keepItems(player)) ci.cancel();
+    }
+
     @Inject(method = "travel", at = @At("HEAD"))
     private void travelHook(Vec3 vec3, CallbackInfo ci) {
         if (me == mc.player) EventBus.INSTANCE.send(new TravelEvent(true));

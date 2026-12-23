@@ -1,5 +1,7 @@
 package com.nekiplay.neoscripts.server.features.lua
 
+import com.nekiplay.neoscripts.common.features.lua.cancelled
+
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaScoreboard
 import com.nekiplay.neoscripts.common.features.lua.InventoryEvent
 import com.nekiplay.neoscripts.common.features.lua.EntityCallbacks
@@ -105,6 +107,9 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     private val playerJoinCallbacks = ArrayList<LuaValue>()
     private val playerLeaveCallbacks = ArrayList<LuaValue>()
     private val resourcePackCallbacks = ArrayList<LuaValue>()
+    internal val tools = com.nekiplay.neoscripts.common.features.lua.ScriptTools {
+        ClientMain.LOGGER?.error("Lua callback failed in $scriptName", it)
+    }
     private val signUpdates = ArrayList<LuaValue>()
     private val inventoryCallbacks = InventoryEvent.entries.associateWith { ArrayList<LuaValue>() }
     private val attackEntityCallbacks = ArrayList<LuaValue>()
@@ -180,6 +185,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                 unregisterInteractionEventFunction("unregister$name$suffix", callbacks)
             }
         }
+        tools.install(scriptGlobals, ServerHooks.events)
         registerInteractionEventFunction("onSignUpdate", signUpdates)
         for (name in listOf("SignUpdate", "SignUpdateCallback", "SignSubmit")) {
             registerInteractionEventFunction("register$name", signUpdates)
@@ -684,6 +690,8 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                 djlLibrary!!
                 //scriptGlobals.get("djl")
             }
+            "storage" -> com.nekiplay.neoscripts.common.features.lua.ScriptStorage.open(
+                (server ?: return null).getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("neoscripts/data"), scriptName)
             "json" -> {
                 JsonLib()
             }
@@ -754,6 +762,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     }
 
     fun onServerTick() {
+        tools.advance()
         val callbacks = synchronized(callbacksLock) {
             serverTickCallbacks.toTypedArray()
         }
@@ -886,7 +895,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         for (callback in snapshot) {
             try {
                 val res = callback.call(table)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -936,6 +945,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         data.set("id", LuaValue.valueOf(id))
         data.set("tag", tag)
         invokeNotify(callbacks, data)
+        tools.fire("SignClose", data)
     }
 
     internal fun inventoryEvent(event: InventoryEvent, player: ServerPlayer, fill: (LuaValue) -> Unit): Boolean {
@@ -953,7 +963,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     private fun baseEventTable(player: Player?, level: Level?, hand: InteractionHand?): LuaValue {
         val t = LuaValue.tableOf()
         if (player != null) t.set("player", LuaEntity(player))
-        if (level != null) t.set("world", ServerWorldObject(level as? ServerLevel))
+        if (level != null) t.set("world", ServerWorldObject(level as? ServerLevel, this))
         if (hand != null) t.set("hand", LuaValue.valueOf(hand.name))
         return t
     }
@@ -1186,7 +1196,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         for (callback in callbacks) {
             try {
                 val res = callback.call(t)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1209,7 +1219,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         for (callback in callbacks) {
             try {
                 val res = callback.call(t)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1233,7 +1243,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         for (callback in callbacks) {
             try {
                 val res = callback.call(t)
-                if (res.isboolean() && !res.toboolean()) {
+                if (res.cancelled()) {
                     allow = false
                 }
             } catch (e: Exception) {
@@ -1313,6 +1323,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                 ServerScriptCommands.clear(this@LuaServerScript)
                 ServerResourcePacks.clear(this@LuaServerScript)
                 ServerSigns.clear(this@LuaServerScript)
+                ServerBooks.clear(this@LuaServerScript)
                 for (player in srv.playerList.players.toList()) {
                     if ((player.containerMenu as? ScriptWindow)?.owner === this@LuaServerScript) player.closeContainer()
                 }
@@ -1332,6 +1343,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             playerJoinCallbacks.clear()
             playerLeaveCallbacks.clear()
             resourcePackCallbacks.clear()
+            tools.clear()
             signUpdates.clear()
             inventoryCallbacks.values.forEach { it.clear() }
             attackEntityCallbacks.clear()

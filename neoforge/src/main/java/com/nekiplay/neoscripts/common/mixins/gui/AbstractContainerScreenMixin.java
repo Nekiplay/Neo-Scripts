@@ -30,6 +30,7 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
 
     @Inject(method = "removed", at = @At("HEAD"), cancellable = true)
     private void neoscripts$removed(CallbackInfo ci) {
+        com.nekiplay.neoscripts.client.features.lua.ClientClose.menu(((AbstractContainerScreen<?>)(Object)this).getMenu());
         if (this instanceof LocalMenuScreen local) {
             local.getLocalWindow().removed();
             ci.cancel();
@@ -38,6 +39,10 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
 
     @Inject(method = "onClose", at = @At("HEAD"), cancellable = true)
     private void neoscripts$close(CallbackInfo ci) {
+        if (!com.nekiplay.neoscripts.client.features.lua.ClientClose.beforeMenu(((AbstractContainerScreen<?>)(Object)this).getMenu())) {
+            ci.cancel();
+            return;
+        }
         if (this instanceof LocalMenuScreen local) {
             local.getLocalWindow().close();
             ci.cancel();

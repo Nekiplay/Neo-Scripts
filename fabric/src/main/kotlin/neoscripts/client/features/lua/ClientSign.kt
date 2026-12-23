@@ -38,7 +38,9 @@ internal class ClientSign private constructor(
         if (minecraft.player !== viewer || !viewer.isAlive || viewer.isRemoved) cancel()
     }
 
-    override fun onClose() = cancel()
+    override fun onClose() {
+        if (ClientClose.beforeSign((this as AbstractSignEditScreenAccessor).messages, owner)) cancel()
+    }
 
     fun cancel() {
         if (minecraft.gui.screen() === this) minecraft.gui.setScreen(null)
@@ -57,6 +59,7 @@ internal class ClientSign private constructor(
     override fun removed() {
         // The superclass sends ServerboundSignUpdatePacket even when closing with Escape.
         closed = true
+        ClientClose.sign((this as AbstractSignEditScreenAccessor).messages, owner, promptId, tag)
         minecraft.textInputManager().stopTextInput()
     }
 
