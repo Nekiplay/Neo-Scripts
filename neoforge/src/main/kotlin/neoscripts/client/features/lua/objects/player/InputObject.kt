@@ -72,13 +72,13 @@ class InputObject: LuaValue() {
 
     private class UnGrabMouse : ZeroArgFunction() {
         override fun call(): LuaValue? {
-            return valueOf(InputUtil.releaseMouse())
+            return valueOf(InputUtil.grabMouse())
         }
     }
 
     private class GrabMouse : ZeroArgFunction() {
         override fun call(): LuaValue? {
-            return valueOf(InputUtil.grabMouse())
+            return valueOf(InputUtil.releaseMouse())
         }
     }
 

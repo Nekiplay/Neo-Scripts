@@ -68,12 +68,22 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
             LuaValue.valueOf("renderRect") to RenderRectFunction(),
             LuaValue.valueOf("renderLine") to RenderLineFunction(),
             LuaValue.valueOf("renderPolygon") to RenderPolygonFunction(),
+            LuaValue.valueOf("renderCircle") to RenderCircleFunction(),
+            LuaValue.valueOf("renderArc") to RenderArcFunction(),
             LuaValue.valueOf("renderItemStack") to RenderItemStackFunction()
         )
     }
 
     override fun get(key: LuaValue): LuaValue {
         if (key.type() != TSTRING) return NIL
+        when (key.tojstring()) {
+            "mouseX" -> return valueOf(mc.mouseHandler.getScaledXPos(mc.window).toInt())
+            "mouseY" -> return valueOf(mc.mouseHandler.getScaledYPos(mc.window).toInt())
+            "leftMouseDown" -> return valueOf(com.nekiplay.neoscripts.client.utils.misc.input.Input.isButtonPressed(0))
+            "rightMouseDown" -> return valueOf(com.nekiplay.neoscripts.client.utils.misc.input.Input.isButtonPressed(1))
+            "screenWidth" -> return valueOf(mc.window.guiScaledWidth)
+            "screenHeight" -> return valueOf(mc.window.guiScaledHeight)
+        }
         return functions[key] ?: NIL
     }
 
@@ -326,6 +336,87 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
         }
     }
 
+    private inner class RenderCircleFunction : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val ctx = context ?: return NIL
+            val cx = args.optint(1, 0)
+            val cy = args.optint(2, 0)
+            val radius = args.optint(3, 0).coerceIn(0, 2048)
+            if (radius == 0) return TRUE
+            val red = args.optint(4, 255)
+            val green = args.optint(5, 255)
+            val blue = args.optint(6, 255)
+            val alpha = args.optint(7, 255)
+            val color = (alpha and 0xFF shl 24) or (red and 0xFF shl 16) or
+                (green and 0xFF shl 8) or (blue and 0xFF)
+            for (dy in -radius..radius) {
+                val half = sqrt((radius.toDouble() * radius - dy.toDouble() * dy).coerceAtLeast(0.0)).toInt()
+                ctx.horizontalLine(cx - half, cx + half, cy + dy, color)
+            }
+            return TRUE
+        }
+    }
+
+    private inner class RenderArcFunction : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val ctx = context ?: return NIL
+            val cx = args.optint(1, 0)
+            val cy = args.optint(2, 0)
+            val outer = args.optint(3, 0).coerceIn(0, 2048)
+            val inner = args.optint(4, 0).coerceIn(0, outer)
+            val start = args.optdouble(5, 0.0)
+            val end = args.optdouble(6, Math.PI * 2)
+            val red = args.optint(7, 255)
+            val green = args.optint(8, 255)
+            val blue = args.optint(9, 255)
+            val alpha = args.optint(10, 255)
+            if (outer == 0 || end <= start) return TRUE
+            val color = (alpha and 0xFF shl 24) or (red and 0xFF shl 16) or
+                (green and 0xFF shl 8) or (blue and 0xFF)
+            val polygon = ArrayList<Pair<Double, Double>>()
+            val steps = maxOf(2, kotlin.math.ceil((end - start) * outer / 3.0).toInt().coerceAtMost(512))
+            for (i in 0..steps) {
+                val a = start + (end - start) * i / steps
+                polygon.add(cx + kotlin.math.cos(a) * outer to cy + kotlin.math.sin(a) * outer)
+            }
+            if (inner > 0) {
+                for (i in steps downTo 0) {
+                    val a = start + (end - start) * i / steps
+                    polygon.add(cx + kotlin.math.cos(a) * inner to cy + kotlin.math.sin(a) * inner)
+                }
+            } else {
+                polygon.add(cx.toDouble() to cy.toDouble())
+            }
+            fillPolygonScanlines(ctx, polygon, color)
+            return TRUE
+        }
+    }
+
+    private fun fillPolygonScanlines(context: GuiGraphicsExtractor, points: List<Pair<Double, Double>>, color: Int) {
+        if (points.size < 3) return
+        val minY = kotlin.math.floor(points.minOf { it.second }).toInt()
+        val maxY = kotlin.math.ceil(points.maxOf { it.second }).toInt()
+        val intersections = ArrayList<Double>(points.size)
+        for (y in minY..maxY) {
+            intersections.clear()
+            for (i in points.indices) {
+                val (x1, y1) = points[i]
+                val (x2, y2) = points[(i + 1) % points.size]
+                if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
+                    intersections.add(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
+                }
+            }
+            intersections.sort()
+            var i = 0
+            while (i + 1 < intersections.size) {
+                val left = kotlin.math.ceil(intersections[i]).toInt()
+                val right = kotlin.math.floor(intersections[i + 1]).toInt()
+                if (right >= left) context.horizontalLine(left, right, y, color)
+                i += 2
+            }
+        }
+    }
+
     private inner class RenderRectFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             val ctx = context ?: return NIL
@@ -360,7 +451,8 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
             val (x1, y1) = points[i]
             val (x2, y2) = points[i + 1]
 
-            drawTriangle(context, x0, y0, x1, y1, x2, y2, color)
+            // Fill the fan triangles without outlining their shared internal edges.
+            fillTriangle(context, x0, y0, x1, y1, x2, y2, color)
         }
     }
 
@@ -438,7 +530,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
                     if (i + 1 < intersections.size) {
                         val ix1 = intersections[i]
                         val ix2 = intersections[i + 1]
-                        context.verticalLine(ix1, ix2, y, color)
+                        context.horizontalLine(ix1, ix2, y, color)
                     }
                 }
             }

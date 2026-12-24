@@ -16,6 +16,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class GuiButtons(private val name: String) {
     private val callbacks = CopyOnWriteArrayList<LuaValue>()
+    private val mouseCallbacks = CopyOnWriteArrayList<LuaValue>()
     private var screen: WeakReference<Screen>? = null
     private var hits = emptyList<Hit>()
 
@@ -26,10 +27,17 @@ class GuiButtons(private val name: String) {
         globals.set("unregisterGuiButtons", object : OneArgFunction() {
             override fun call(arg: LuaValue) = valueOf(callbacks.remove(arg))
         })
+        globals.set("registerMouseButtonEvent", object : OneArgFunction() {
+            override fun call(arg: LuaValue) = valueOf(arg.isfunction() && mouseCallbacks.addIfAbsent(arg))
+        })
+        globals.set("unregisterMouseButtonEvent", object : OneArgFunction() {
+            override fun call(arg: LuaValue) = valueOf(mouseCallbacks.remove(arg))
+        })
     }
 
     fun clear() {
         callbacks.clear()
+        mouseCallbacks.clear()
         hits = emptyList()
         screen = null
     }
@@ -126,7 +134,7 @@ class GuiButtons(private val name: String) {
 
         private fun layers() = ClientMain.LUA_MANAGER?.scripts?.values.orEmpty()
             .filterIsInstance<LuaClientScript>().map { it.guiButtons }
-            .filter { it.callbacks.isNotEmpty() }.sortedBy { it.name }
+            .filter { it.callbacks.isNotEmpty() || it.mouseCallbacks.isNotEmpty() }.sortedBy { it.name }
 
         @JvmStatic fun render(s: Screen, g: GuiGraphicsExtractor, x: Int, y: Int) {
             if (Minecraft.getInstance().gui.screen() !== s) return
@@ -139,6 +147,22 @@ class GuiButtons(private val name: String) {
         @JvmStatic fun mouse(window: Long, button: Int, action: Int): Boolean {
             val mc = Minecraft.getInstance()
             if (window != mc.window.handle()) return false
+            for (layer in layers().asReversed()) {
+                for (callback in layer.mouseCallbacks) {
+                    try {
+                        val result = callback.call(LuaValue.valueOf(button),
+                            LuaValue.valueOf(when (action) {
+                                GLFW.GLFW_PRESS -> "Press"
+                                GLFW.GLFW_RELEASE -> "Release"
+                                GLFW.GLFW_REPEAT -> "Repeat"
+                                else -> "Unknown"
+                            }))
+                        if (result.isboolean() && !result.toboolean()) return true
+                    } catch (e: Exception) {
+                        ClientMain.LOGGER?.error("Mouse callback in ${layer.name}", e)
+                    }
+                }
+            }
             if (action == GLFW.GLFW_RELEASE) return captured.remove(button)
             val s = mc.gui.screen() ?: return false
             if (action != GLFW.GLFW_PRESS || mc.gui.overlay() != null) return false

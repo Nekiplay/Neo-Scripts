@@ -1518,6 +1518,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
         }
 
         val renderContext = TwoRenderObject(context, scriptName)
+        val minecraft = net.minecraft.client.Minecraft.getInstance()
         for (callback in callbacks) {
             try {
                 callback.call(renderContext)
