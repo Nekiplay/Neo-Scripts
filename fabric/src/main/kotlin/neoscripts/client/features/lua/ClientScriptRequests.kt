@@ -15,7 +15,8 @@ object ClientScriptRequests {
     private val moduleName = Regex("[a-zA-Z0-9_-]{1,64}\\.lua")
     private val deviceName = Regex("(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])\\.lua")
 
-    internal fun startModule(name: String): Boolean {
+    internal fun startModule(name: String, assets: ServerAssets?): Boolean {
+        if (assets == null) return false
         val mc = Minecraft.getInstance()
         if (session == null || session !== mc.connection || !moduleName.matches(name) || deviceName.matches(name)) return false
         val id = "module-" + name.lowercase()
@@ -29,7 +30,7 @@ object ClientScriptRequests {
                 it.readNBytes(30001)
             }
             if (bytes.size > 30000) return false
-            return start(id, bytes.toString(Charsets.UTF_8))
+            return start(id, bytes.toString(Charsets.UTF_8), assets)
         } catch (_: Exception) {
             return false
         } finally {
@@ -50,27 +51,32 @@ object ClientScriptRequests {
         val connection = mc.connection ?: return
         val parts = message.split('\n', limit = 3)
         if (parts.size != 3) return
-        val (id, name, source) = parts
+        val (id, header, source) = parts
+        if (header.startsWith('@')) return receiveChunk(id, header, source)
+        val name = header.substringBefore('|')
+        val count = if ('|' !in header) 0 else header.substringAfter('|').toIntOrNull() ?: return
+        if (count !in 0..com.nekiplay.neoscripts.common.features.lua.ScriptAssetFiles.MAX_FILES) return
         if (!Regex("[0-9a-f-]{36}").matches(id) || !Regex("[a-zA-Z0-9_.-]{1,48}").matches(name) ||
             source.toByteArray().size > 30000 || '\u001b' in source) return
         tick()
         val address = mc.currentServer?.ip.orEmpty()
         val policy = ServerScriptPolicy.read(address)
         if (policy == "deny") return reply(id, "declined")
-        if (waiting != null || prompt != null ||
+        if (waiting != null || prompt != null || download != null ||
             (policy != "allow" && session === connection && System.nanoTime() - started < 10_000_000_000L)) {
             return reply(id, "busy")
         }
         session = connection
         started = System.nanoTime()
         currentId = id
-        waiting = { present(connection, address, policy, id, name, source) }
+        waiting = { present(connection, address, policy, id, name, source, count) }
     }
 
     private fun present(connection: ClientPacketListener, address: String, policy: String,
-                        id: String, name: String, source: String) {
+                        id: String, name: String, source: String, count: Int) {
         val mc = Minecraft.getInstance()
-        if (policy == "allow") return reply(id, if (start(id, source)) "accepted" else "error")
+        if (policy == "allow") return reply(id, accept(id, source, count))
+        val resourceInfo = if (count > 0) " The script includes $count image or font file(s)." else ""
         val shown = System.nanoTime()
         lateinit var screen: ConfirmScreen
         screen = ConfirmScreen({ yes ->
@@ -81,13 +87,12 @@ object ClientScriptRequests {
                 val status = when {
                     !yes || System.nanoTime() - shown < 2_000_000_000L -> "declined"
                     elapsed >= 60_000_000_000L -> "timeout"
-                    start(id, source) -> "accepted"
-                    else -> "error"
+                    else -> accept(id, source, count)
                 }
                 reply(id, status)
             }
         }, Component.literal("Neo Scripts | $name"),
-            Component.literal("Server $address wants to run a Lua script on your client. " +
+            Component.literal("Server $address wants to run a Lua script on your client.$resourceInfo " +
                 "Only run it if you trust this server."),
             Component.literal("Run this session"), Component.literal("Decline"))
         prompt = screen
@@ -95,12 +100,52 @@ object ClientScriptRequests {
         screen.setDelay(40)
     }
 
-    private fun start(id: String, source: String): Boolean {
+    private var download: AssetDownload? = null
+    private val sessionAssets = mutableListOf<ServerAssets>()
+
+    private fun accept(id: String, source: String, count: Int): String {
+        if (sessionAssets.size >= 32) return "busy"
+        val config = com.nekiplay.neoscripts.ClientMain.neuDir ?: return "error"
+        val assets = ServerAssets(config.toPath())
+        if (count == 0) return launch(id, source, assets)
+        download = AssetDownload(id, source, assets, count)
+        return "ready"
+    }
+
+    private fun launch(id: String, source: String, assets: ServerAssets): String {
+        if (start(id, source, assets)) {
+            sessionAssets.add(assets)
+            return "accepted"
+        }
+        // A failing entry script may already have started one or more helper files.
+        unload(assets)
+        assets.close()
+        return "error"
+    }
+
+    private fun receiveChunk(id: String, header: String, data: String) {
+        val active = download ?: return
+        if (active.id != id || session !== Minecraft.getInstance().connection) return
+        val complete = try {
+            active.receive(header, data)
+        } catch (_: Exception) {
+            download = null
+            active.assets.close()
+            return reply(id, "error")
+        }
+        if (complete) {
+            download = null
+            reply(id, launch(id, active.source, active.assets))
+        }
+    }
+
+    private fun start(id: String, source: String, assets: ServerAssets): Boolean {
         val manager = LUA_MANAGER ?: return false
         val key = "remote-$id"
         if (manager.scripts.containsKey(key)) return false
         val script = runCatching { LuaClientScript(key, manager, fromServer = true) }.getOrNull() ?: return false
         return try {
+            script.serverAssets = assets
             script.runSource(source, key)
             script.imguiLib?.onGlfwInit()
             script.sessionLocked = true
@@ -109,6 +154,17 @@ object ClientScriptRequests {
         } catch (_: Exception) {
             runCatching { script.cleanup() }
             false
+        }
+    }
+
+    private fun unload(assets: ServerAssets?) {
+        val manager = LUA_MANAGER ?: return
+        for (script in manager.getLoadedScripts()) {
+            if (script !is LuaClientScript || !script.fromServer) continue
+            if (assets != null && script.serverAssets !== assets) continue
+            if (manager.scripts[script.name] !== script) continue
+            script.sessionLocked = false
+            runCatching { manager.unloadScript(script.name) }
         }
     }
 
@@ -134,16 +190,18 @@ object ClientScriptRequests {
                 if (!disconnected) reply(currentId, if (expired) "timeout" else "declined")
             }
         }
+        download?.let {
+            if (disconnected || System.nanoTime() - started >= 69_000_000_000L) {
+                download = null
+                it.assets.close()
+                if (!disconnected) reply(it.id, "timeout")
+            }
+        }
         if (disconnected) {
             session = null
-            val manager = LUA_MANAGER ?: return
-            // Includes files loaded transitively by modules.loadScript.
-            for (script in manager.getLoadedScripts()) {
-                if (script !is LuaClientScript || !script.fromServer) continue
-                if (manager.scripts[script.name] !== script) continue
-                script.sessionLocked = false
-                runCatching { manager.unloadScript(script.name) }
-            }
+            unload(null)
+            sessionAssets.forEach { it.close() }
+            sessionAssets.clear()
         }
     }
 }

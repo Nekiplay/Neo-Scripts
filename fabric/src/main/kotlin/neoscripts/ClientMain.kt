@@ -83,6 +83,7 @@ object ClientMain : ClientModInitializer {
     override fun onInitializeClient() {
         neuDir = FabricLoader.getInstance().getConfigDir().resolve("neoscripts").toFile()
         neuDir!!.mkdirs()
+        File(neuDir, "server-modules").mkdirs()
         LUA_MANAGER = LuaManager(FabricLoader.getInstance().configDir.toFile())
         val scriptsDir: File = File(neuDir, "scripts")
         if (!scriptsDir.exists()) {

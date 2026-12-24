@@ -92,11 +92,9 @@ class UDPLib : LuaValue() {
     inner class Disconnect : OneArgFunction() {
         override fun call(arg: LuaValue): LuaValue {
             val id = arg.checkint()
-            return if (sockets.remove(id) != null) {
-                TRUE
-            } else {
-                FALSE
-            }
+            val socket = sockets.remove(id) ?: return FALSE
+            socket.close()
+            return TRUE
         }
     }
 

@@ -1,5 +1,7 @@
 package com.nekiplay.neoscripts.client.features.lua
 
+import com.nekiplay.neoscripts.common.features.lua.objects.misc.http.HttpClientLib
+import org.luaj.vm2.LuaError
 import org.luaj.vm2.LuaFunction
 import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
@@ -11,7 +13,7 @@ import java.util.IdentityHashMap
 import java.util.WeakHashMap
 
 /** Per-script boundary for game objects returned by methods and delivered in events. */
-internal class ServerLuaApi {
+internal class ServerLuaApi(private val owner: LuaClientScript) {
     private val callbacks = WeakHashMap<LuaValue, WeakReference<LuaValue>>()
 
     // Registration and unregistration must see exactly the same callback, including packet aliases.
@@ -66,6 +68,49 @@ internal class ServerLuaApi {
 
     private fun unwrap(value: LuaValue): LuaValue = (value as? GameObject)?.target ?: value
 
+    private val connection = net.minecraft.client.Minecraft.getInstance().connection
+
+    private fun endpoint(address: String, http: Boolean): String {
+        if (connection == null || connection !== net.minecraft.client.Minecraft.getInstance().connection)
+            throw LuaError("Server session has ended")
+        val peer = (connection.connection.remoteAddress as? java.net.InetSocketAddress)?.address
+            ?: throw LuaError("No remote server address")
+        val host = if (http) {
+            val uri = runCatching { java.net.URI(address) }.getOrNull()
+            if (uri?.scheme !in setOf("http", "https") || uri?.host == null || uri.userInfo != null)
+                throw LuaError("Expected an HTTP or HTTPS URL")
+            uri.host
+        } else address
+        val literal = host.removeSurrounding("[", "]")
+        val server = net.minecraft.client.Minecraft.getInstance().currentServer?.ip.orEmpty()
+        val serverHost = server.removePrefix("[").substringBefore(']').let {
+            if ('[' in server) it else it.substringBefore(':')
+        }
+        if (literal != peer.hostAddress &&
+            !literal.equals(serverHost, true)) throw LuaError("Only the connected game server is allowed")
+        if (literal.isBlank() || !runCatching { java.net.InetAddress.getAllByName(literal).all { it == peer } }.getOrDefault(false))
+            throw LuaError("Address does not match the game server")
+        return if (http) address else peer.hostAddress
+    }
+
+    private fun restrictedCall(fn: LuaValue, name: String, http: Boolean) = object : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val input = args.checkjstring(1)
+            val first = if (http || name == "connect") {
+                endpoint(input, http)
+            } else {
+                val font = name == "createFontObject"
+                if (font && args.checkdouble(4) !in 1.0..256.0) throw LuaError("Expected a font size of 1..256")
+                try {
+                    owner.serverAssets?.resolve(input, font) ?: throw LuaError("No asset session")
+                } catch (_: Exception) {
+                    throw LuaError("Invalid or unavailable server asset")
+                }
+            }
+            return fn.invoke(varargsOf(valueOf(first), args.subargs(2)))
+        }
+    }
+
     private inner class GameObject(val target: LuaValue) : LuaValue() {
         override fun type() = TUSERDATA
         override fun typename() = target.typename()
@@ -75,8 +120,16 @@ internal class ServerLuaApi {
         override fun eq_b(other: LuaValue): Boolean = target.eq_b(unwrap(other))
 
         override fun get(key: LuaValue): LuaValue {
-            if (key.tojstring() in excluded) return NIL
-            return expose(target.get(key))
+            val name = key.tojstring()
+            val http = target is HttpClientLib
+            if (name in excluded || (http && "proxy" in name)) return NIL
+            val result = expose(target.get(key))
+            if (!result.isfunction()) return result
+            return when {
+                http || name == "connect" || name == "loadImage" || name == "renderImage" ||
+                    name == "createFontObject" -> restrictedCall(result, name, http)
+                else -> result
+            }
         }
 
         override fun set(key: LuaValue, value: LuaValue) {
@@ -86,7 +139,7 @@ internal class ServerLuaApi {
 
     private companion object {
         val excluded = setOf(
-            "class", "javaClass", "renderImage", "createImageObject", "createFontObject",
+            "class", "javaClass", "listen", "accept", "create_server", "getLocalAddress",
             "network", "sendCommand", "runAsync", "runSync", "runLater", "runRepeating"
         )
     }

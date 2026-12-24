@@ -19,7 +19,18 @@ import java.util.concurrent.*
 import kotlin.collections.component1
 import kotlin.collections.component2
 
-class HttpClientLib : LuaValue() {
+class HttpClientLib(restricted: Boolean = false) : LuaValue() {
+    private val sessionClient = if (restricted) HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(10))
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .proxy(HttpClient.Builder.NO_PROXY)
+        .build() else null
+
+    fun closeClient() {
+        asyncExecutor.shutdownNow()
+        sessionClient?.shutdownNow()
+    }
+
     private val asyncExecutor: ExecutorService = Executors.newCachedThreadPool()
 
     override fun typename(): String = "http"
@@ -169,6 +180,7 @@ class HttpClientLib : LuaValue() {
      * Создает клиент с настройками прокси
      */
     private fun getClient(host: String?, port: Int, user: String?, pass: String?): HttpClient {
+        sessionClient?.let { return it }
         if (host.isNullOrEmpty()) return HTTP_CLIENT
 
         return try {

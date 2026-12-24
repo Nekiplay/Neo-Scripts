@@ -84,10 +84,11 @@ class LuaClientScript(
     internal val fromServer: Boolean = false
 ) : Script(name, mgr) {
     internal var sessionLocked = false
-    private val serverApi = if (fromServer) ServerLuaApi() else null
+    internal var serverAssets: ServerAssets? = null
+    private val serverApi = if (fromServer) ServerLuaApi(this) else null
 
     private companion object {
-        val serverModules = setOf("modules", "player", "world", "imgui")
+        val serverModules = setOf("modules", "player", "world", "imgui", "gcd", "gdc", "json", "http", "tcp", "udp")
         val serverGlobals = setOf(
             "_G", "_VERSION", "assert", "error", "ipairs", "next", "pairs", "pcall",
             "rawequal", "rawget", "rawlen", "rawset", "select", "tonumber", "tostring",
@@ -1785,7 +1786,7 @@ class LuaClientScript(
             }
             "http" -> {
                 if (http == null)
-                    http = HttpClientLib()
+                    http = HttpClientLib(fromServer)
                 http!!
             }
             "encoding" -> {
@@ -2005,6 +2006,7 @@ class LuaClientScript(
             if (screen is ClientSign && screen.owner === this) screen.cancel()
             ClientMenu.current()?.takeIf { it.owner === this }?.close()
         }
+        if (fromServer) http?.closeClient()
         tcpLib?.cleanup()
         udpLib?.cleanup()
         for (command in commandCallbacks.keys) {

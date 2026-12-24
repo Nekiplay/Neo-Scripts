@@ -83,6 +83,7 @@ object ClientMain {
         mc = Minecraft.getInstance()
         neuDir = NeoPlatform.configDir.resolve("neoscripts").toFile()
         neuDir!!.mkdirs()
+        File(neuDir, "server-modules").mkdirs()
         LUA_MANAGER = LuaManager(NeoPlatform.configDir.toFile())
         val scriptsDir: File = File(neuDir, "scripts")
         if (!scriptsDir.exists()) {

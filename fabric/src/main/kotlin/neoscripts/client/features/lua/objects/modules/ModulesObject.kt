@@ -117,7 +117,7 @@ class ModulesObject(private val owner: LuaClientScript) : LuaValue() {
 
     private inner class LoadScript : OneArgFunction() {
         override fun call(arg: LuaValue): LuaValue {
-            if (owner.fromServer) return valueOf(ClientScriptRequests.startModule(arg.checkjstring()))
+            if (owner.fromServer) return valueOf(ClientScriptRequests.startModule(arg.checkjstring(), owner.serverAssets))
             val file = File(arg.tojstring())
             if (!file.isFile) return FALSE
             val manager = ClientMain.LUA_MANAGER ?: return FALSE

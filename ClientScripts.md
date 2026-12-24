@@ -8,7 +8,7 @@ On the Add Server or Edit Server screen, use the **Neo Scripts** button below th
 * **Deny** automatically rejects all requests.
 * **Allow** automatically runs every script the server sends.
 
-Only allow scripts from server operators you trust. Scripts can receive keystrokes, chat messages, and game world data through events. There are no limits on execution time or memory use.
+Only allow scripts from server operators you trust. Scripts can receive keystrokes, chat messages, and game world data through events. They can also send data to the connected game server. There are no limits on execution time or memory use.
 
 Neo Scripts stores the policy for the exact address you entered in `config/neoscripts/server-scripts.properties`. Removing a server from your server list does not delete its policy. Reset the policy if the address changes hands.
 
@@ -31,13 +31,17 @@ register2DRenderer(function(renderer)
 end)
 ```
 
-These scripts can use `player`, `world`, `imgui`, `modules`, basic Lua operations, `math`, `string`, `table`, `bit32`, and logging. Only `loadScriptFromCode` and `loadScript` are available in `modules`.
+These scripts can use `player`, `world`, `imgui`, `modules`, `gcd` (alias `gdc`), `json`, `http`, `tcp`, `udp`, basic Lua operations, `math`, `string`, `table`, `bit32`, and logging. Only `loadScriptFromCode` and `loadScript` are available in `modules`.
 
 The following restrictions apply to scripts sent by the server and to any code they load.
 
 * The libraries and functions `ffi`, `os`, `fs`, `luajava`, `io`, `loadfile`, and `dofile` are unavailable.
-* Scripts cannot access the `class` or `javaClass` fields or load images or fonts from disk.
+* Scripts cannot access the `class` or `javaClass` fields or load images and fonts outside the server asset directory.
 * Scripts cannot use `player.network`, `player.sendCommand`, `player.runAsync`, `player.runSync`, `player.runLater`, or `player.runRepeating`.
+
+### Network access
+
+Server-provided scripts can make outbound HTTP, HTTPS, TCP, and UDP connections to the current game server. Use the connected IP address or the server hostname if it resolves only to that address. HTTP redirects, proxy methods, listening sockets, HTTP servers, and local address queries are disabled for these scripts. Disconnecting closes their network clients.
 
 ### Loading code and helper files
 
@@ -45,7 +49,35 @@ In client Lua, `require("modules").loadScriptFromCode("return 2 + 3")` runs the 
 
 To make a helper file available, place it in `config/neoscripts/server-modules`. Any accepted script from any server can run it with `require("modules").loadScript("helper.lua")`. **Keep secrets out of this directory.**
 
-Only Lua source files with the `.lua` extension and a maximum size of 30,000 bytes are allowed. The filename before the extension must contain 1 to 64 ASCII letters, digits, hyphens, or underscores. Subdirectories, symbolic links, and bytecode are unsupported.
+For `modules.loadScript`, only Lua source files with the `.lua` extension and a maximum size of 30,000 bytes are allowed. The filename before the extension must contain 1 to 64 ASCII letters, digits, hyphens, or underscores. Subdirectories, symbolic links, and bytecode are unsupported.
+
+### Images and fonts
+
+Neo Scripts creates `config/neoscripts/server-modules` on both the server and the client. A server can attach files to a script request by passing a list of filenames as the fourth argument. Place the files in that directory on the server first.
+
+```lua
+local server = require("server")
+onPlayerJoin(function(event)
+    server.requestClientScript(event.player, "welcome", [[
+        local imgui = require("imgui")
+        local font
+        registerImGuiInitEvent(function()
+            font = imgui.createFontObject("heading.ttf", false, true, 18)
+        end)
+        register2DRenderer(function(renderer)
+            renderer.renderImage("logo.png", 10, 10, 64, 64)
+        end)
+    ]], { "logo.png", "heading.ttf" })
+end)
+```
+
+The client requests the files only after the player accepts the script or the server policy allows it. The script starts after all files pass validation. Use filenames without directory components in `renderImage`, `loadImage`, and `createFontObject`. A script and its helper scripts share the same assets. If an asset was not sent, the client looks for a file with that name directly in its own `server-modules` directory.
+
+Downloads and validated copies use a temporary subdirectory per request. Disconnecting removes these files and leaves user-installed files intact, even if they have the same names. The server cannot upload Lua or arbitrary files through the asset transfer.
+
+* Supported formats are PNG, JPEG (`.jpg` or `.jpeg`), TTF, and OTF. Use 1 to 64 ASCII letters, digits, hyphens, or underscores before the extension.
+* Each request can include up to 16 files, with a limit of 8 MiB per file and 16 MiB total. The client also applies the size limits to decoded images re-encoded as PNG and to local assets used by that script.
+* Images are limited to 4,096 pixels per side and 8,388,608 pixels in total. Font sizes range from 1 to 256 pixels.
 
 ## Server Lua API
 

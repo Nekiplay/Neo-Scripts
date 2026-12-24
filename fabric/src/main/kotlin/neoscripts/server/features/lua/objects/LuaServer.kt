@@ -80,7 +80,7 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             "requestClientScript" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
                 val player = onlinePlayer(args.arg1()) ?: return@luaFn NIL
                 com.nekiplay.neoscripts.server.features.lua.ScriptRequests.send(
-                    owner ?: return@luaFn NIL, player, args.checkjstring(2), args.checkjstring(3))
+                    owner ?: return@luaFn NIL, player, args.checkjstring(2), args.checkjstring(3), args.arg(4))
             }
             "sendResourcePack", "pushResourcePack" -> SendResourcePack()
             "removeResourcePack", "popResourcePack" -> RemoveResourcePack()

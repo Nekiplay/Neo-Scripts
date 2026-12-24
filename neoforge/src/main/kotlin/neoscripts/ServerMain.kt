@@ -132,6 +132,7 @@ object ServerMain {
     fun registerStartupContent() {
         val autostartDir = NeoPlatform.gameDir.resolve(MOD_ID).resolve("autostart")
         Files.createDirectories(autostartDir)
+        Files.createDirectories(CONFIG_DIR.resolve("server-modules"))
         LUA_MANAGER_COMMON = LuaManager(autostartDir.toFile())
 
         // Динамическая регистрация блоков/предметов разрешена ТОЛЬКО здесь —
