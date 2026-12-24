@@ -148,16 +148,18 @@ class GuiButtons(private val name: String) {
         @JvmStatic fun mouse(window: Long, button: Int, action: Int): Boolean {
             val mc = Minecraft.getInstance()
             if (window != mc.window.handle()) return false
+            val mouseX = mc.mouseHandler.getScaledXPos(mc.window).toInt()
+            val mouseY = mc.mouseHandler.getScaledYPos(mc.window).toInt()
             for (layer in layers().asReversed()) {
                 for (callback in layer.mouseCallbacks) {
                     try {
-                        val result = callback.call(LuaValue.valueOf(button),
+                        val result = callback.invoke(arrayOf(LuaValue.valueOf(button),
                             LuaValue.valueOf(when (action) {
                                 GLFW.GLFW_PRESS -> "Press"
                                 GLFW.GLFW_RELEASE -> "Release"
                                 GLFW.GLFW_REPEAT -> "Repeat"
                                 else -> "Unknown"
-                            }))
+                            }), LuaValue.valueOf(mouseX), LuaValue.valueOf(mouseY))).arg1()
                         if (result.isboolean() && !result.toboolean()) return true
                     } catch (e: Exception) {
                         ClientMain.LOGGER?.error("Mouse callback in ${layer.name}", e)
@@ -167,8 +169,8 @@ class GuiButtons(private val name: String) {
             if (action == GLFW.GLFW_RELEASE) return captured.remove(button)
             val s = mc.gui.screen() ?: return false
             if (action != GLFW.GLFW_PRESS || mc.gui.overlay() != null) return false
-            val x = mc.mouseHandler.getScaledXPos(mc.window).toInt()
-            val y = mc.mouseHandler.getScaledYPos(mc.window).toInt()
+            val x = mouseX
+            val y = mouseY
             for (layer in layers().asReversed()) {
                 if (layer.screen?.get() !== s) continue
                 val hit = layer.hits.lastOrNull { it.contains(x, y) && it.owner in layer.callbacks } ?: continue

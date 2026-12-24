@@ -256,6 +256,7 @@ object LuaEvents : ClientModule() {
         // поэтому его регистрация покрывает обе стороны — дубль в Client не нужен и давал 4x вызовов в одиночке)
         registerPacketReceiver()
         NeoForge.EVENT_BUS.addListener { _: ClientTickEvent.Post ->
+            com.nekiplay.neoscripts.client.features.lua.ClientScriptRequests.tick()
             ClientEntityEvents.tick()
                 LUA_MANAGER?.scripts?.values?.forEach { script ->
                     try {
@@ -510,6 +511,10 @@ object LuaEvents : ClientModule() {
         // Payload-тип и транспорт регистрируются в NeoNetwork (общий mod-bus),
         // здесь только диспетчеризация полученных данных в Lua-скрипты.
         LuaPacketRouter.clientHandler = handler@{ channel, json ->
+            if (channel == com.nekiplay.neoscripts.server.features.lua.ScriptRequests.CHANNEL) {
+                com.nekiplay.neoscripts.client.features.lua.ClientScriptRequests.receive(json)
+                return@handler
+            }
             if (channel == com.nekiplay.neoscripts.common.features.lua.Books.CHANNEL) {
                 com.nekiplay.neoscripts.client.features.lua.ClientBooks.receive(json)
                 return@handler

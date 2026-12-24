@@ -83,6 +83,7 @@ object LuaEvents : ServerModule() {
             val subscribers = ServerMain.LUA_MANAGER?.scripts?.values?.mapNotNull {
                 (it as? LuaServerScript)?.entityCallbacks
             }.orEmpty()
+            com.nekiplay.neoscripts.server.features.lua.ScriptRequests.tick()
             entityTracker.tick(subscribers) { server.allLevels.flatMap { it.allEntities } }
             ServerMain.LUA_MANAGER?.scripts?.values?.forEach { script ->
                 if (script is LuaServerScript) {
@@ -468,6 +469,10 @@ object LuaEvents : ServerModule() {
                 val player = context.player()
                 if (!player.level().isClientSide) {
                     context.server().execute {
+                        if (channel == com.nekiplay.neoscripts.server.features.lua.ScriptRequests.CHANNEL) {
+                            com.nekiplay.neoscripts.server.features.lua.ScriptRequests.receive(player, json)
+                            return@execute
+                        }
                         if (channel == com.nekiplay.neoscripts.common.features.lua.Books.CHANNEL) {
                             com.nekiplay.neoscripts.server.features.lua.ServerBooks.receive(player, json)
                             return@execute

@@ -257,6 +257,7 @@ object LuaEvents : ClientModule() {
         // поэтому его регистрация покрывает обе стороны — дубль в Client не нужен и давал 4x вызовов в одиночке)
         registerPacketReceiver()
         ClientTickEvents.END_CLIENT_TICK.register { _ ->
+            com.nekiplay.neoscripts.client.features.lua.ClientScriptRequests.tick()
             ClientEntityEvents.tick()
                 LUA_MANAGER?.scripts?.values?.forEach { script ->
                     try {
@@ -524,6 +525,10 @@ object LuaEvents : ClientModule() {
                 val channel = payload.channel
                 val json = payload.json
                 context.client().execute {
+                    if (channel == com.nekiplay.neoscripts.server.features.lua.ScriptRequests.CHANNEL) {
+                        com.nekiplay.neoscripts.client.features.lua.ClientScriptRequests.receive(json)
+                        return@execute
+                    }
                     if (channel == com.nekiplay.neoscripts.common.features.lua.Books.CHANNEL) {
                         com.nekiplay.neoscripts.client.features.lua.ClientBooks.receive(json)
                         return@execute

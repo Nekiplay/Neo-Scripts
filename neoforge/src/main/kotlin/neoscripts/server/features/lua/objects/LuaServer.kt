@@ -77,6 +77,11 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             "banPlayer", "ban" -> PlayerAction("ban")
             "unbanPlayer", "unban" -> PlayerAction("unban")
             "isBanned" -> PlayerAction("isBanned")
+            "requestClientScript" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
+                val player = onlinePlayer(args.arg1()) ?: return@luaFn NIL
+                com.nekiplay.neoscripts.server.features.lua.ScriptRequests.send(
+                    owner ?: return@luaFn NIL, player, args.checkjstring(2), args.checkjstring(3))
+            }
             "sendResourcePack", "pushResourcePack" -> SendResourcePack()
             "removeResourcePack", "popResourcePack" -> RemoveResourcePack()
             "openBook", "readBook" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
@@ -157,6 +162,10 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
     private fun onlinePlayer(value: LuaValue): ServerPlayer? {
         val srv = server ?: return null
         if (!srv.isSameThread) throw LuaError("Use server.runTask for player actions off the server thread")
+        val joining = owner?.joiningPlayer
+        if (joining != null && ((value as? LuaEntity)?.entity === joining ||
+            (value.type() == TSTRING && (value.tojstring() == joining.stringUUID ||
+                value.tojstring().equals(joining.gameProfile.name, ignoreCase = true))))) return joining
         val player = (value as? LuaEntity)?.entity as? ServerPlayer
             ?: return if (value.type() == TSTRING) {
                 val query = value.tojstring()

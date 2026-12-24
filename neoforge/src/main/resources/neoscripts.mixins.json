@@ -62,6 +62,7 @@
     "renderer.BlockEntityRenderStateAccessor"
   ],
   "client": [
+    "gui.ManageServerScreenMixin",
     "entity.MixinClientPlayerTravel",
     "entity.MixinClientEntityVelocity",
     "entity.MixinClientLivingEntityRotation",

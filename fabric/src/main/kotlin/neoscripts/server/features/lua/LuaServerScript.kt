@@ -5,7 +5,7 @@ import com.nekiplay.neoscripts.common.features.lua.cancelled
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaScoreboard
 import com.nekiplay.neoscripts.common.features.lua.InventoryEvent
 import com.nekiplay.neoscripts.common.features.lua.EntityCallbacks
-import com.nekiplay.neoscripts.ClientMain
+import com.nekiplay.neoscripts.ServerMain
 import com.nekiplay.neoscripts.client.sugar.isItem
 import com.nekiplay.neoscripts.client.sugar.toItem
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.ArchiveLib
@@ -106,9 +106,10 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     internal val entityCallbacks = EntityCallbacks(this, serverSide = true)
     private val playerJoinCallbacks = ArrayList<LuaValue>()
     private val playerLeaveCallbacks = ArrayList<LuaValue>()
+    private val clientScriptCallbacks = ArrayList<LuaValue>()
     private val resourcePackCallbacks = ArrayList<LuaValue>()
     internal val tools = com.nekiplay.neoscripts.common.features.lua.ScriptTools {
-        ClientMain.LOGGER?.error("Lua callback failed in $scriptName", it)
+        ServerMain.LOGGER?.error("Lua callback failed in $scriptName", it)
     }
     private val signUpdates = ArrayList<LuaValue>()
     private val inventoryCallbacks = InventoryEvent.entries.associateWith { ArrayList<LuaValue>() }
@@ -157,6 +158,8 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     }
 
     private fun registerCustomFunctions() {
+        scriptGlobals.set("server", checkNotNull(getSystemModule("server")))
+
         // Register event registration functions
         registerEventRegistrationFunctions()
 
@@ -177,6 +180,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             "PlayerJoin" to playerJoinCallbacks,
             "PlayerLeave" to playerLeaveCallbacks,
             "PlayerQuit" to playerLeaveCallbacks,
+            "ClientScriptStatus" to clientScriptCallbacks,
             "ResourcePackStatus" to resourcePackCallbacks
         )) {
             registerInteractionEventFunction("on$name", callbacks)
@@ -421,12 +425,12 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         val luaPlayer = LuaEntity(player)
         list.first?.forEach { cb ->
             try { cb.call(luaPlayer, luaData) } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in packet callback [$channel] in $scriptName", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in packet callback [$channel] in $scriptName", e)
             }
         }
         list.second?.forEach { cb ->
             try { cb.call(luaPlayer, LuaValue.valueOf(channel), luaData) } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in wildcard packet callback in $scriptName", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in wildcard packet callback in $scriptName", e)
             }
         }
     }
@@ -657,7 +661,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                     message.append(args.arg(i).tojstring())
                 }
                 val messageStr = message.toString()
-                ClientMain.LOGGER?.info(ClientMain.LOG_PREFIX + messageStr)
+                ServerMain.LOGGER?.info(ServerMain.LOG_PREFIX + messageStr)
                 return NIL
             }
         })
@@ -775,7 +779,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call()
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in client tick callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in client tick callback in ${scriptName}", e)
             }
         }
     }
@@ -789,7 +793,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call()
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in client pre tick callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in client pre tick callback in ${scriptName}", e)
             }
         }
     }
@@ -803,7 +807,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call(world)
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in client tick callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in client tick callback in ${scriptName}", e)
             }
         }
     }
@@ -817,7 +821,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call(world)
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in client pre tick callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in client pre tick callback in ${scriptName}", e)
             }
         }
     }
@@ -835,7 +839,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call(info)
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in slua invoke callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in slua invoke callback in ${scriptName}", e)
             }
         }
     }
@@ -853,7 +857,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call()
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in server started callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in server started callback in ${scriptName}", e)
             }
         }
     }
@@ -871,7 +875,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call(world)
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in world loaded callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in world loaded callback in ${scriptName}", e)
             }
         }
     }
@@ -888,7 +892,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call(world)
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in server stopping callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in server stopping callback in ${scriptName}", e)
             }
         }
     }
@@ -903,7 +907,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                     allow = false
                 }
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in server event callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in server event callback in ${scriptName}", e)
             }
         }
         return allow
@@ -914,10 +918,14 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call(table)
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in server event callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in server event callback in ${scriptName}", e)
             }
         }
     }
+
+    // Fabric fires JOIN before PlayerList indexes the player by UUID.
+    internal var joiningPlayer: ServerPlayer? = null
+        private set
 
     internal fun playerConnection(player: ServerPlayer, joined: Boolean) {
         val callbacks = synchronized(callbacksLock) {
@@ -927,6 +935,21 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
         val data = baseEventTable(player, player.level(), null)
         data.set("name", player.gameProfile.name)
         data.set("uuid", player.stringUUID)
+        val previous = joiningPlayer
+        if (joined) joiningPlayer = player
+        try {
+            invokeNotify(callbacks, data)
+        } finally {
+            joiningPlayer = previous
+        }
+    }
+
+    internal fun clientScriptStatus(player: ServerPlayer, id: String, status: String) {
+        val callbacks = synchronized(callbacksLock) { clientScriptCallbacks.toTypedArray() }
+        if (callbacks.isEmpty()) return
+        val data = baseEventTable(player, player.level(), null)
+        data.set("id", id)
+        data.set("status", status)
         invokeNotify(callbacks, data)
     }
 
@@ -1120,7 +1143,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                 val res = callback.call(t)
                 if (override == null && res.isItem()) override = res.toItem()
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in pick item callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in pick item callback in ${scriptName}", e)
             }
         }
         return override
@@ -1140,7 +1163,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                 val res = callback.call(t)
                 if (override == null && res.isItem()) override = res.toItem()
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in pick item callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in pick item callback in ${scriptName}", e)
             }
         }
         return override
@@ -1160,7 +1183,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                 val res = callback.call(t)
                 result = luaValueToComponent(res) ?: result
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in message decorator content callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in message decorator content callback in ${scriptName}", e)
             }
         }
         return result
@@ -1180,7 +1203,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                 val res = callback.call(t)
                 result = luaValueToComponent(res) ?: result
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in message decorator styling callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in message decorator styling callback in ${scriptName}", e)
             }
         }
         return result
@@ -1204,7 +1227,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                     allow = false
                 }
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in allow chat message callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in allow chat message callback in ${scriptName}", e)
             }
         }
         return allow
@@ -1227,7 +1250,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                     allow = false
                 }
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in allow game message callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in allow game message callback in ${scriptName}", e)
             }
         }
         return allow
@@ -1251,7 +1274,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                     allow = false
                 }
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in allow command message callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in allow command message callback in ${scriptName}", e)
             }
         }
         return allow
@@ -1271,7 +1294,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call(t)
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in chat message callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in chat message callback in ${scriptName}", e)
             }
         }
     }
@@ -1289,7 +1312,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call(t)
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in game message callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in game message callback in ${scriptName}", e)
             }
         }
     }
@@ -1308,7 +1331,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call(t)
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in command message callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in command message callback in ${scriptName}", e)
             }
         }
     }
@@ -1318,13 +1341,14 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             try {
                 callback.call()
             } catch (e: Exception) {
-                ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in script unload callback in ${scriptName}", e)
+                ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in script unload callback in ${scriptName}", e)
             }
         }
 
         server?.let { srv ->
             srv.execute {
                 ServerScriptCommands.clear(this@LuaServerScript)
+                ScriptRequests.clear(this@LuaServerScript)
                 ServerResourcePacks.clear(this@LuaServerScript)
                 ServerSigns.clear(this@LuaServerScript)
                 ServerBooks.clear(this@LuaServerScript)
@@ -1346,6 +1370,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             entityCallbacks.clear()
             playerJoinCallbacks.clear()
             playerLeaveCallbacks.clear()
+            clientScriptCallbacks.clear()
             resourcePackCallbacks.clear()
             tools.clear()
             signUpdates.clear()

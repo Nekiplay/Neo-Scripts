@@ -1,6 +1,6 @@
 package com.nekiplay.neoscripts.server.features.lua.objects
 
-import com.nekiplay.neoscripts.ClientMain
+import com.nekiplay.neoscripts.ServerMain
 import com.nekiplay.neoscripts.client.features.lua.customArgs.FourArgFunction
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaBlockEntity
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaBlockState
@@ -981,7 +981,7 @@ class ServerWorldObject @JvmOverloads constructor(val level: ServerLevel?,
                         if (state.isPresent) {
                             targetBlocks.add(state.get().value())
                         } else {
-                            ClientMain.LOGGER?.warn("No block found for ID: $id")
+                            ServerMain.LOGGER?.warn("No block found for ID: $id")
                         }
                     }
                 }
