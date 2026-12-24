@@ -96,6 +96,9 @@ class LuaManager(val configDir: File?) {
     }
 
     fun executeScript(file: File, script: Script): Any {
+        check((scripts[file.nameWithoutExtension] as? LuaClientScript)?.sessionLocked != true) {
+            "Cannot replace a server script during this session"
+        }
         val name = script.scriptName
         if (script is LuaClientScript) check(!ImGuiGuard.inCallback) { "Cannot load scripts during ImGui callbacks" }
         check(starting.add(name)) { "Recursive script load: $name" }
@@ -131,6 +134,7 @@ class LuaManager(val configDir: File?) {
 
     fun unloadScript(scriptName: String): Boolean {
         val script = scripts[scriptName] ?: return false
+        if (script is LuaClientScript && script.sessionLocked) return false
         if (script is LuaClientScript && ImGuiGuard.inCallback) {
             throw IllegalStateException("Cannot unload $scriptName during an ImGui callback")
         }

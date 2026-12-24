@@ -2,24 +2,35 @@ package com.nekiplay.neoscripts.client.features.lua.objects.modules
 
 import com.nekiplay.neoscripts.ClientMain
 import com.nekiplay.neoscripts.ClientMain.LUA_MANAGER
+import com.nekiplay.neoscripts.client.features.lua.ClientScriptRequests
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.client.utils.Utils
 import net.neoforged.fml.ModList
 import org.luaj.vm2.LuaValue
+import org.luaj.vm2.Varargs
+import org.luaj.vm2.lib.VarArgFunction
 import org.luaj.vm2.lib.OneArgFunction
 import org.luaj.vm2.lib.ZeroArgFunction
 import java.io.File
 
-class ModulesObject: LuaValue() {
+class ModulesObject(private val owner: LuaClientScript) : LuaValue() {
     override fun call(): LuaValue {
         return this
     }
 
     override fun get(key: LuaValue): LuaValue {
-        return when (key.tojstring()) {
+        val name = key.tojstring()
+        if (owner.fromServer && name != "loadScript" && name != "loadScriptFromCode") return NIL
+        return when (name) {
             "getLoadedScripts" -> GetLoadedScriptsFunction()
             "getScriptRequirements" -> GetScriptRequirements()
             "loadScript" -> LoadScript()
+            "loadScriptFromCode" -> object : VarArgFunction() {
+                override fun invoke(args: Varargs): Varargs {
+                    // Reuse the caller's globals so nested code inherits its restrictions.
+                    return owner.runSource(args.checkjstring(1), "=loadScriptFromCode")
+                }
+            }
             "unloadScript" -> UnLoadScript()
             "getModLoader" -> GetModLoader()
             "isModLoaded" -> IsModLoaded()
@@ -80,19 +91,16 @@ class ModulesObject: LuaValue() {
         }
     }
 
-    private class LoadScript : OneArgFunction() {
+    private inner class LoadScript : OneArgFunction() {
         override fun call(arg: LuaValue): LuaValue {
+            if (owner.fromServer) return valueOf(ClientScriptRequests.startModule(arg.checkjstring()))
             val file = File(arg.tojstring())
-            if (file.exists()) {
-                ClientMain.LUA_MANAGER?.unloadScript(file.nameWithoutExtension)
-                val script = ClientMain.LUA_MANAGER?.getScript(file, false, null)
-                if (script != null) {
-                    ClientMain.LUA_MANAGER?.executeScript(file, script)
-                    return TRUE
-                }
-                return FALSE
-            }
-            return FALSE
+            if (!file.isFile) return FALSE
+            val manager = ClientMain.LUA_MANAGER ?: return FALSE
+            manager.unloadScript(file.nameWithoutExtension)
+            val script = LuaClientScript(file.nameWithoutExtension, manager)
+            manager.executeScript(file, script)
+            return TRUE
         }
     }
 

@@ -29,14 +29,13 @@ public abstract class ManageServerScreenMixin extends Screen {
             neoRefresh();
             neoPolicy = switch (neoPolicy) {
                 case "ask" -> "deny";
-                case "deny" -> "confirm";
-                case "confirm" -> "allow";
+                case "deny" -> "allow";
                 default -> "ask";
             };
             neoLabel();
         }).bounds(width / 2 - 100, height / 4 + 94, 200, 18).build());
         neoButton.setTooltip(Tooltip.create(Component.literal(
-            "Allow lets this server run Lua automatically with full access to your files and programs.")));
+            "Allow lets this server run Lua scripts on your client without asking each time.")));
         neoRefresh();
         neoLabel();
     }
@@ -59,7 +58,6 @@ public abstract class ManageServerScreenMixin extends Screen {
         neoButton.setMessage(Component.literal(switch (neoPolicy) {
             case "allow" -> "Neo Scripts: Allow";
             case "deny" -> "Neo Scripts: Deny";
-            case "confirm" -> "Allow full PC access?";
             default -> "Neo Scripts: Ask";
         }));
     }
@@ -67,6 +65,6 @@ public abstract class ManageServerScreenMixin extends Screen {
     @Inject(method = "onAdd", at = @At("HEAD"))
     private void neoSave(CallbackInfo ci) {
         neoRefresh();
-        ServerScriptPolicy.save(neoAddress, "confirm".equals(neoPolicy) ? "deny" : neoPolicy);
+        ServerScriptPolicy.save(neoAddress, neoPolicy);
     }
 }

@@ -93,6 +93,9 @@ class LuaManager(val configDir: File?) {
     }
 
     fun executeScript(file: File, script: Script): Any {
+        check((scripts[file.nameWithoutExtension] as? LuaClientScript)?.sessionLocked != true) {
+            "Cannot replace a server script during this session"
+        }
         if (!file.exists() || !file.isFile) {
             throw FileNotFoundException("Script file not found: ${file.path}")
         }
@@ -117,6 +120,7 @@ class LuaManager(val configDir: File?) {
 
     fun unloadScript(scriptName: String): Boolean {
         val script = scripts[scriptName] ?: return false
+        if (script is LuaClientScript && script.sessionLocked) return false
         script.cleanup()
         // Очищаем кэш текстур для этого скрипта
         TwoRenderObject.clearScriptCache(scriptName)

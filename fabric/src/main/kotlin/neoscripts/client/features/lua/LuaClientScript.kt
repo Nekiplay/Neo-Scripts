@@ -78,7 +78,23 @@ import java.util.Stack
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 
-class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) {
+class LuaClientScript(
+    val name: String,
+    val mgr: LuaManager,
+    internal val fromServer: Boolean = false
+) : Script(name, mgr) {
+    internal var sessionLocked = false
+    private val serverApi = if (fromServer) ServerLuaApi() else null
+
+    private companion object {
+        val serverModules = setOf("modules", "player", "world", "imgui")
+        val serverGlobals = setOf(
+            "_G", "_VERSION", "assert", "error", "ipairs", "next", "pairs", "pcall",
+            "rawequal", "rawget", "rawlen", "rawset", "select", "tonumber", "tostring",
+            "type", "xpcall", "math", "string", "table", "bit32", "unpack",
+            "print", "require", "currentScriptName", "modVersion"
+        )
+    }
 
     // Локальный стек загрузки для этого конкретного экземпляра скрипта
     private val loadingStack = Stack<String>()
@@ -95,7 +111,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     private val renderWorldCallbacks = ArrayList<LuaValue>()
     @Volatile
     private var renderWorldCallbacksArr: Array<LuaValue> = emptyArray()
-    val guiButtons = GuiButtons(name)
+    val guiButtons = GuiButtons(name, serverApi)
     private val render2DCallbacks = ArrayList<LuaValue>()
     private val keyEventCallbacks = ArrayList<LuaValue>()
     private val messageEventCallbacks = ArrayList<LuaValue>()
@@ -161,35 +177,47 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     private val dependencies = ConcurrentHashMap<String, MutableList<String>>()
 
     init {
-        // Register standard libraries
-        scriptGlobals.load(MinecraftLuajavaLib())
-
-        // Compile scripts to Java bytecode (LuaJC), fall back to interpreter on failure
-        scriptGlobals.loader = Globals.Loader { proto, name, env ->
-            try {
-                LuaJC.instance.load(proto, name, env)
-            } catch (t: Throwable) {
-                LuaClosure(proto, env)
+        if (!fromServer) {
+            scriptGlobals.load(MinecraftLuajavaLib())
+            scriptGlobals.loader = Globals.Loader { proto, name, env ->
+                try {
+                    LuaJC.instance.load(proto, name, env)
+                } catch (t: Throwable) {
+                    LuaClosure(proto, env)
+                }
             }
         }
-
+        if (serverApi != null) {
+            for (key in scriptGlobals.keys()) {
+                if (key.tojstring() !in serverGlobals) scriptGlobals.set(key, LuaValue.NIL)
+            }
+        }
         registerCustomFunctions()
     }
 
+    fun runSource(source: String, chunkName: String): Varargs {
+        val chunk = if (fromServer) {
+            scriptGlobals.load(java.io.StringReader(source), chunkName)
+        } else {
+            scriptGlobals.load(source, chunkName)
+        }
+        return chunk.invoke()
+    }
+
     private fun registerCustomFunctions() {
-        // Register event registration functions
+        // Install all event aliases from the same registry used by local scripts.
         registerEventRegistrationFunctions()
-        
-        // Register event unregistration functions
         registerEventUnregistrationFunctions()
-        
-        // Register command functions
-        registerCommandFunctions()
-        
-        // Register require function with module loading prevention
+        if (serverApi != null) {
+            for (key in scriptGlobals.keys()) {
+                if (key.tojstring() !in serverGlobals) {
+                    scriptGlobals.set(key, serverApi.eventBinding(scriptGlobals.get(key)))
+                }
+            }
+        } else {
+            registerCommandFunctions()
+        }
         registerRequireFunction()
-        
-        // Register other custom functions
         registerOtherCustomFunctions()
     }
 
@@ -1744,7 +1772,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             "player" -> PlayerObject(this)
             "gcd", "gdc" -> GcdObject()
             "world" -> WorldObject()
-            "modules" -> ModulesObject()
+            "modules" -> ModulesObject(this)
 
             "imgui" -> {
                 if (imguiLib == null) imguiLib = ImGuiLib(this)
@@ -1842,16 +1870,21 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             else -> return null
         }
 
-        systemModuleCache[name.lowercase()] = module
-        return module
+        val exposed = if (module is ModulesObject) module else serverApi?.expose(module) ?: module
+        systemModuleCache[name.lowercase()] = exposed
+        return exposed
     }
 
     fun requireModule(moduleName: String): LuaValue {
+        if (fromServer && moduleName.lowercase() !in serverModules) {
+            throw LuaError("Server scripts cannot require '$moduleName'")
+        }
         val systemModule = getSystemModule(moduleName)
         if (systemModule != null) {
             return systemModule
         }
 
+        if (fromServer) throw LuaError("Server scripts cannot load local modules")
         if (loadingStack.contains(moduleName)) {
             throw LuaError("Circular require: " + (loadingStack.toList() + moduleName).joinToString(" -> "))
         }

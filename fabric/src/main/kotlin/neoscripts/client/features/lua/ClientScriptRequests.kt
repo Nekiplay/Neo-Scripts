@@ -11,7 +11,31 @@ import net.minecraft.network.chat.Component
 
 object ClientScriptRequests {
     private var session: ClientPacketListener? = null
-    private val running = mutableListOf<LuaClientScript>()
+    private val starting = mutableSetOf<String>()
+    private val moduleName = Regex("[a-zA-Z0-9_-]{1,64}\\.lua")
+    private val deviceName = Regex("(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])\\.lua")
+
+    internal fun startModule(name: String): Boolean {
+        val mc = Minecraft.getInstance()
+        if (session == null || session !== mc.connection || !moduleName.matches(name) || deviceName.matches(name)) return false
+        val id = "module-" + name.lowercase()
+        if (!starting.add(id)) return false
+        try {
+            val root = mc.gameDirectory.toPath().toRealPath()
+            val path = root.resolve("config/neoscripts/server-modules").resolve(name)
+            // Reject symlinks, junctions and files outside the opt-in directory.
+            if (path.toRealPath() != path || !java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false
+            val bytes = java.nio.file.Files.newInputStream(path, java.nio.file.LinkOption.NOFOLLOW_LINKS).use {
+                it.readNBytes(30001)
+            }
+            if (bytes.size > 30000) return false
+            return start(id, bytes.toString(Charsets.UTF_8))
+        } catch (_: Exception) {
+            return false
+        } finally {
+            starting.remove(id)
+        }
+    }
     private var prompt: ConfirmScreen? = null
     private var waiting: (() -> Unit)? = null
     private var started = 0L
@@ -63,8 +87,8 @@ object ClientScriptRequests {
                 reply(id, status)
             }
         }, Component.literal("Neo Scripts | $name"),
-            Component.literal("Server $address wants to run Lua with full access to your files and programs. " +
-                "Only allow this if you trust the server operator completely."),
+            Component.literal("Server $address wants to run a Lua script on your client. " +
+                "Only run it if you trust this server."),
             Component.literal("Run this session"), Component.literal("Decline"))
         prompt = screen
         mc.gui.setScreen(screen)
@@ -75,12 +99,12 @@ object ClientScriptRequests {
         val manager = LUA_MANAGER ?: return false
         val key = "remote-$id"
         if (manager.scripts.containsKey(key)) return false
-        val script = runCatching { LuaClientScript(key, manager) }.getOrNull() ?: return false
+        val script = runCatching { LuaClientScript(key, manager, fromServer = true) }.getOrNull() ?: return false
         return try {
-            script.scriptGlobals.load(source, key).call()
+            script.runSource(source, key)
             script.imguiLib?.onGlfwInit()
+            script.sessionLocked = true
             manager.scripts[key] = script
-            running.add(script)
             true
         } catch (_: Exception) {
             runCatching { script.cleanup() }
@@ -112,10 +136,14 @@ object ClientScriptRequests {
         }
         if (disconnected) {
             session = null
-            for (script in running) {
-                if (script.mgr.scripts[script.name] === script) runCatching { script.mgr.unloadScript(script.name) }
+            val manager = LUA_MANAGER ?: return
+            // Includes files loaded transitively by modules.loadScript.
+            for (script in manager.getLoadedScripts()) {
+                if (script !is LuaClientScript || !script.fromServer) continue
+                if (manager.scripts[script.name] !== script) continue
+                script.sessionLocked = false
+                runCatching { manager.unloadScript(script.name) }
             }
-            running.clear()
         }
     }
 }

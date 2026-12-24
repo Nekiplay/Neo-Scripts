@@ -15,7 +15,7 @@ import kotlin.math.min
 import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 
-class GuiButtons(private val name: String) {
+class GuiButtons internal constructor(private val name: String, private val serverApi: ServerLuaApi? = null) {
     private val callbacks = CopyOnWriteArrayList<LuaValue>()
     private val mouseCallbacks = CopyOnWriteArrayList<LuaValue>()
     private var screen: WeakReference<Screen>? = null
@@ -64,7 +64,7 @@ class GuiButtons(private val name: String) {
             set("imageWidth", bounds?.`neoscripts$getWidth`() ?: s.width)
             set("imageHeight", bounds?.`neoscripts$getHeight`() ?: s.height)
         }
-        val renderer = TwoRenderObject(g, name)
+        val renderer = TwoRenderObject(g, name).let { serverApi?.expose(it) ?: it }
         val previous = TwoRenderObject.context
         TwoRenderObject.context = g
         try {
