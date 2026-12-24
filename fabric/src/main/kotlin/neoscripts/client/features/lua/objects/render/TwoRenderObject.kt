@@ -18,7 +18,7 @@ import java.io.FileInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Supplier
-import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.sqrt
 
 
@@ -253,109 +253,35 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
     }
 
     private fun drawLine(context: GuiGraphicsExtractor, x1: Int, y1: Int, x2: Int, y2: Int, color: Int, width: Int = 1) {
-        if (width <= 1) {
-            // Обычная линия шириной 1 пиксель
-            drawLineBresenham(context, x1, y1, x2, y2, color)
-        } else {
-            // Толстая линия
-            drawThickLine(context, x1, y1, x2, y2, color, width)
+        val thickness = width.coerceAtLeast(1)
+        val half = thickness / 2
+        if (x1 == x2 && y1 == y2) {
+            context.fill(x1 - half, y1 - half, x1 + half + 1, y1 + half + 1, color)
+            return
         }
-    }
-
-    private fun drawLineBresenham(context: GuiGraphicsExtractor, x1: Int, y1: Int, x2: Int, y2: Int, color: Int) {
-        val dx = abs(x2 - x1)
-        val dy = abs(y2 - y1)
-        val sx = if (x1 < x2) 1 else -1
-        val sy = if (y1 < y2) 1 else -1
-        var err = dx - dy
-
-        var x = x1
-        var y = y1
-
-        while (true) {
-            context.fill(x, y, x + 1, y + 1, color)
-
-            if (x == x2 && y == y2) break
-
-            val e2 = 2 * err
-            if (e2 > -dy) {
-                err -= dy
-                x += sx
-            }
-            if (e2 < dx) {
-                err += dx
-                y += sy
-            }
+        if (y1 == y2) {
+            context.fill(minOf(x1, x2), y1 - half, maxOf(x1, x2) + 1, y1 - half + thickness, color)
+            return
         }
-    }
-
-    private fun drawThickLine(context: GuiGraphicsExtractor, x1: Int, y1: Int, x2: Int, y2: Int, color: Int, width: Int) {
-        val dx = x2 - x1
-        val dy = y2 - y1
-        val length = sqrt((dx * dx + dy * dy).toDouble())
-
-        if (length == 0.0) {
-            // Точка - рисуем квадрат
-            val halfWidth = width / 2
-            context.fill(x1 - halfWidth, y1 - halfWidth, x1 + halfWidth + 1, y1 + halfWidth + 1, color)
+        if (x1 == x2) {
+            context.fill(x1 - half, minOf(y1, y2), x1 - half + thickness, maxOf(y1, y2) + 1, color)
             return
         }
 
-        // Нормализованный перпендикулярный вектор
-        val perpX = -dy / length
-        val perpY = dx / length
-        val halfWidth = width / 2.0
-
-        // Четыре угла прямоугольника линии
-        val x1a = (x1 + perpX * halfWidth).toInt()
-        val y1a = (y1 + perpY * halfWidth).toInt()
-        val x1b = (x1 - perpX * halfWidth).toInt()
-        val y1b = (y1 - perpY * halfWidth).toInt()
-        val x2a = (x2 + perpX * halfWidth).toInt()
-        val y2a = (y2 + perpY * halfWidth).toInt()
-        val x2b = (x2 - perpX * halfWidth).toInt()
-        val y2b = (y2 - perpY * halfWidth).toInt()
-
-        // Рисуем прямоугольник как два треугольника
-        fillTriangleSimple(context, x1a, y1a, x1b, y1b, x2a, y2a, color)
-        fillTriangleSimple(context, x1b, y1b, x2a, y2a, x2b, y2b, color)
-    }
-
-    private fun fillTriangleSimple(context: GuiGraphicsExtractor, x1: Int, y1: Int, x2: Int, y2: Int, x3: Int, y3: Int, color: Int) {
-        val minY = minOf(y1, y2, y3)
-        val maxY = maxOf(y1, y2, y3)
-
-        for (y in minY..maxY) {
-            val intersections = mutableListOf<Int>()
-
-            addIntersectionInt(intersections, x1, y1, x2, y2, y)
-            addIntersectionInt(intersections, x2, y2, x3, y3, y)
-            addIntersectionInt(intersections, x3, y3, x1, y1, y)
-
-            if (intersections.size >= 2) {
-                intersections.sort()
-                for (i in 0 until intersections.size step 2) {
-                    if (i + 1 < intersections.size) {
-                        val startX = intersections[i]
-                        val endX = intersections[i + 1]
-                        if (startX <= endX) {
-                            context.verticalLine(startX, endX, y, color)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun addIntersectionInt(intersections: MutableList<Int>, x1: Int, y1: Int, x2: Int, y2: Int, y: Int) {
-        if ((y in y1..y2) || (y in y2..y1)) {
-            if (y1 != y2) {
-                val x = x1 + (x2 - x1) * (y - y1) / (y2 - y1)
-                intersections.add(x)
-            } else if (y == y1) {
-                intersections.add(x1)
-                intersections.add(x2)
-            }
+        // Transform one quad along the segment, including both endpoint pixel centers.
+        val dx = x2.toDouble() - x1
+        val dy = y2.toDouble() - y1
+        val length = sqrt(dx * dx + dy * dy).toFloat()
+        val pose = context.pose()
+        pose.pushMatrix()
+        try {
+            pose.translate(x1 + 0.5f, y1 + 0.5f)
+            pose.rotate(atan2(dy, dx).toFloat())
+            pose.translate(-0.5f, -thickness * 0.5f)
+            pose.scale(length + 1f, thickness.toFloat())
+            context.fill(0, 0, 1, 1, color)
+        } finally {
+            pose.popMatrix()
         }
     }
 
@@ -527,34 +453,6 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
             if (y1 != y2) {
                 val x = x1 + (x2 - x1) * (y - y1) / (y2 - y1)
                 intersections.add(x.toInt())
-            }
-        }
-    }
-
-    private fun drawLine(context: GuiGraphicsExtractor, x1: Int, y1: Int, x2: Int, y2: Int, color: Int) {
-        // Алгоритм Брезенхема для рисования линии
-        val dx = abs(x2 - x1)
-        val dy = abs(y2 - y1)
-        val sx = if (x1 < x2) 1 else -1
-        val sy = if (y1 < y2) 1 else -1
-        var err = dx - dy
-
-        var x = x1
-        var y = y1
-
-        while (true) {
-            context.fill(x, y, x + 1, y + 1, color)
-
-            if (x == x2 && y == y2) break
-
-            val e2 = 2 * err
-            if (e2 > -dy) {
-                err -= dy
-                x += sx
-            }
-            if (e2 < dx) {
-                err += dx
-                y += sy
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.common.mixins;
 
+import com.nekiplay.neoscripts.client.features.lua.GuiButtons;
 import com.nekiplay.neoscripts.client.events.MouseButtonEvent;
 import com.nekiplay.neoscripts.client.utils.misc.input.Input;
 import com.nekiplay.neoscripts.client.utils.misc.input.KeyAction;
@@ -18,6 +19,10 @@ public abstract class MouseMixin {
     @Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
     private void onMouseButton(long window, MouseButtonInfo input, int action, CallbackInfo info) {
         Input.setButtonState(input.input(), action != GLFW_RELEASE);
+        if (GuiButtons.mouse(window, input.input(), action)) {
+            info.cancel();
+            return;
+        }
 
         InteractionResult result = MouseButtonEvent.EVENT.invoker().onKeyEvent(new MouseButtonEvent(input.input(), KeyAction.get(action)));
 

@@ -72,6 +72,8 @@
     "WorldChunkMixin",
     "firmament.ModAnnouncerMixin",
     "gui.AbstractContainerMenuMixin",
+    "gui.ContainerBounds",
+    "gui.ScreenButtonsMixin",
     "gui.AbstractContainerScreenMixin",
     "gui.LocalAnvilMixin",
     "gui.AbstractSignEditScreenAccessor",

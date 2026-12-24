@@ -95,6 +95,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
     private val renderWorldCallbacks = ArrayList<LuaValue>()
     @Volatile
     private var renderWorldCallbacksArr: Array<LuaValue> = emptyArray()
+    val guiButtons = GuiButtons(name)
     private val render2DCallbacks = ArrayList<LuaValue>()
     private val keyEventCallbacks = ArrayList<LuaValue>()
     private val messageEventCallbacks = ArrayList<LuaValue>()
@@ -354,6 +355,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             }
         })
 
+        guiButtons.install(scriptGlobals)
         scriptGlobals.set("register2DRenderer", object : VarArgFunction() {
             override fun invoke(args: Varargs): Varargs {
                 val callback = args.arg(1)
@@ -1992,6 +1994,7 @@ class LuaClientScript(val name: String, val mgr: LuaManager): Script(name, mgr) 
             clientPreTickCallbacks.clear()
             blockUpdateCallbacks.clear()
             renderWorldCallbacks.clear()
+            guiButtons.clear()
             render2DCallbacks.clear()
             keyEventCallbacks.clear()
             messageEventCallbacks.clear()

@@ -11,6 +11,7 @@
 - /slua - Lua API control on server-side
 
 ### Misc:
+- [Lua GUI buttons](GuiButtons.md) · [Example](examples/client/gui_buttons.lua)
 - [Lua API](https://neoscripts.qzz.io/wiki/26.2), [Forum](https://neoscripts.qzz.io/), [Discord](https://discord.gg/GHXSpYAEgh)
 
 ### Uses:
