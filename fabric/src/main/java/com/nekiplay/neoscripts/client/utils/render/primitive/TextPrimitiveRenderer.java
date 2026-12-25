@@ -36,7 +36,7 @@ public final class TextPrimitiveRenderer implements PrimitiveRenderer<TextRender
     public void submitPrimitives(TextRenderState state, CameraRenderState cameraState) {
         Matrix4f positionMatrix = new Matrix4f()
                 .translate((float) (state.pos().x() - cameraState.pos.x()), (float) (state.pos().y() - cameraState.pos.y()), (float) (state.pos().z() - cameraState.pos.z()))
-                .rotate(cameraState.orientation)
+                .rotate(state.rotation() != null ? state.rotation() : cameraState.orientation)
                 .scale(state.scale(), -state.scale(), state.scale());
 
         state.glyphs().visit(new Font.GlyphVisitor() {

@@ -1,6 +1,14 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.render
 
 import com.mojang.blaze3d.platform.NativeImage
+import com.mojang.blaze3d.vertex.PoseStack
+import com.mojang.math.Axis
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
+import net.minecraft.client.renderer.item.ItemStackRenderState
+import net.minecraft.client.renderer.texture.OverlayTexture
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.world.item.ItemDisplayContext
+import net.minecraft.world.item.ItemStack
 import com.nekiplay.neoscripts.ClientMain.mc
 import com.nekiplay.neoscripts.client.utils.render.primitive.PrimitiveCollector
 import com.nekiplay.neoscripts.client.sugar.isBlock
@@ -81,13 +89,36 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
             LuaValue.valueOf("renderOutlineCircle") to RenderOutlineCircleFunction(),
             LuaValue.valueOf("renderCylinder") to RenderCylinderFunction(),
             LuaValue.valueOf("renderSphere") to RenderSphereFunction(),
+            LuaValue.valueOf("renderItemStack") to RenderItemFunction(),
             LuaValue.valueOf("renderText") to RenderTextFunction(),
             LuaValue.valueOf("renderLinesFromPoints") to RenderLinesFromPointsFunction(),
             LuaValue.valueOf("renderLineFromCursor") to RenderLineFromCursorFunction(),
             LuaValue.valueOf("renderImage") to RenderImageFunction(),
             LuaValue.valueOf("renderQuad") to SubmitQuadFunction(),
             LuaValue.valueOf("renderHologramBlock") to RenderHologramBlockFunction()
-        )
+        ) + drawFunctions(true, ::drawPath)
+    }
+
+    private fun drawPath(path: DrawPath): Boolean {
+        val ctx = context ?: return false
+        fun channel(shift: Int) = ((path.color ushr shift) and 255) / 255f
+        val rgb = floatArrayOf(channel(16), channel(8), channel(0))
+        val alpha = channel(24)
+        val p = path.points
+        if (path.filled) {
+            // Combine adjacent triangles in a convex fan into one quad.
+            for (i in 1 until p.lastIndex step 2) {
+                val quad = arrayOf(p[0], p[i], p[i + 1], p[minOf(i + 2, p.lastIndex)])
+                ctx.submitQuad(quad, rgb, alpha, path.throughWalls)
+            }
+        } else {
+            // LINES consumes independent vertex pairs with a common direction.
+            for (i in 1 until p.size) {
+                if (p[i - 1] == p[i]) continue
+                ctx.submitLinesFromPoints(arrayOf(p[i - 1], p[i]), rgb, alpha, path.width, path.throughWalls)
+            }
+        }
+        return true
     }
 
     private fun parseBlockPos(arg1: LuaValue?, arg2: LuaValue?, arg3: LuaValue?): BlockPos? {
@@ -349,6 +380,53 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
         return (alpha shl 24) or (red shl 16) or (green shl 8) or blue
     }
 
+    // Position, item ID or stack, scale, spin speed, bob height, yaw, pitch, roll.
+    private inner class RenderItemFunction : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val collector = context ?: return NIL
+            val (pos, i) = parseVec3(args) ?: return NIL
+            val item = args.arg(i)
+            val stack = when {
+                item is LuaItemStack -> item.stack
+                item.isuserdata() -> item.touserdata() as? ItemStack ?: return NIL
+                item.isstring() -> {
+                    val id = Identifier.tryParse(item.tojstring()) ?: return NIL
+                    val entry = BuiltInRegistries.ITEM.get(id).orElse(null) ?: return NIL
+                    ItemStack(entry.value())
+                }
+                else -> return NIL
+            }
+            if (stack.isEmpty) return NIL
+            val scale = args.optdouble(i + 1, 1.0).toFloat()
+            val speed = args.optdouble(i + 2, 45.0)
+            val bob = args.optdouble(i + 3, 0.08)
+            if (!scale.isFinite() || scale <= 0f || !speed.isFinite() || !bob.isFinite()) return NIL
+            val seconds = System.nanoTime() / 1e9
+            val spin = (seconds * speed % 360).toFloat()
+            val rotation = worldRotation(args, i + 4)
+            val height = pos.y + bob * kotlin.math.sin(seconds * Math.PI)
+            val state = ItemStackRenderState()
+            mc.itemModelResolver.updateForTopItem(state, stack, ItemDisplayContext.FIXED, mc.level, null, 0)
+            collector.submitVanilla(state) { model, level, queue ->
+                val camera = level.cameraRenderState.pos
+                val pose = PoseStack()
+                pose.translate(pos.x - camera.x, height - camera.y, pos.z - camera.z)
+                if (spin != 0f) pose.mulPose(Axis.YP.rotationDegrees(spin))
+                if (rotation != null) pose.mulPose(rotation)
+                pose.scale(scale, scale, scale)
+                model.submit(pose, queue, 0xF000F0, OverlayTexture.NO_OVERLAY, 0)
+            }
+            return TRUE
+        }
+    }
+
+    // Omitted angles keep the billboard. Explicit zeroes lock it to the world.
+    private fun worldRotation(args: Varargs, first: Int): org.joml.Quaternionf? {
+        if ((first..first + 2).all { args.arg(it).isnil() }) return null
+        fun radians(index: Int) = Math.toRadians(args.optdouble(index, 0.0)).toFloat()
+        return org.joml.Quaternionf().rotationYXZ(-radians(first), radians(first + 1), radians(first + 2))
+    }
+
     private inner class RenderTextFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             if (context == null) return NIL
@@ -377,7 +455,8 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                 pos,
                 scale,
                 0.5f,
-                throughWalls
+                throughWalls,
+                worldRotation(args, offset + 6)
             )
             return TRUE
         }
@@ -475,9 +554,9 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
             val path = args.optjstring(1, "") ?: return NIL
             if (path.isEmpty()) return NIL
 
-            val directVec = if (args.arg(1).isVector()) args.arg(1).toVector() else null
+            val directVec = if (args.arg(2).isVector()) args.arg(2).toVector() else null
             val (pos, offset) = when {
-                directVec != null -> directVec to 2
+                directVec != null -> directVec to 3
                 args.arg(2).isnumber() && args.arg(3).isnumber() && args.arg(4).isnumber() -> {
                     val vec = Vec3(args.arg(2).todouble(), args.arg(3).todouble(), args.arg(4).todouble())
                     vec to 5
@@ -508,7 +587,7 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
             try {
                 val identifier = loadTexture(path)
                 if (identifier != null) {
-                    context.submitTexturedQuad(pos, width, height, regionWidth, regionHeight, Vec3(ox, oy, oz), identifier, rgb, alphaFloat, throughWalls)
+                    context.submitTexturedQuad(pos, width, height, regionWidth, regionHeight, Vec3(ox, oy, oz), identifier, rgb, alphaFloat, throughWalls, worldRotation(args, offset + 12))
                 }
             } catch (e: Exception) {
                 e.printStackTrace()

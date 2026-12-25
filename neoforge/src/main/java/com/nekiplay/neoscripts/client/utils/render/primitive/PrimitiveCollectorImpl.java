@@ -205,14 +205,14 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
     }
 
     @Override
-    public void submitTexturedQuad(Vec3 pos, float width, float height, float textureWidth, float textureHeight, Vec3 renderOffset, Identifier texture, float[] shaderColour, float alpha, boolean throughWalls) {
+    public void submitTexturedQuad(Vec3 pos, float width, float height, float textureWidth, float textureHeight, Vec3 renderOffset, Identifier texture, float[] shaderColour, float alpha, boolean throughWalls, org.joml.Quaternionf rotation) {
         ensureNotFrozen();
 
         if (this.texturedQuadStates == null) {
             this.texturedQuadStates = new ArrayList<>();
         }
 
-        TexturedQuadRenderState state = new TexturedQuadRenderState(pos, width, height, textureWidth, textureHeight, renderOffset, texture, shaderColour, alpha, throughWalls);
+        TexturedQuadRenderState state = new TexturedQuadRenderState(pos, width, height, textureWidth, textureHeight, renderOffset, texture, shaderColour, alpha, throughWalls, rotation);
         this.texturedQuadStates.add(state);
     }
 
@@ -254,18 +254,18 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         float xOffset = -textRenderer.width(text) / 2f;
         Font.PreparedText glyphs = textRenderer.prepareText(text, xOffset, yOffset, color, false, false, 0);
 
-        submitTextPrepared(glyphs, pos, scale, yOffset, throughWalls);
+        submitTextPrepared(glyphs, pos, scale, yOffset, throughWalls, null);
     }
 
     @Override
-    public void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls) {
+    public void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls, org.joml.Quaternionf rotation) {
         ensureNotFrozen();
 
         if (this.textStates == null) {
             this.textStates = new ArrayList<>();
         }
 
-        TextRenderState state = new TextRenderState(glyphs, pos, scale * 0.025f, yOffset, throughWalls);
+        TextRenderState state = new TextRenderState(glyphs, pos, scale * 0.025f, yOffset, throughWalls, rotation);
         this.textStates.add(state);
     }
 

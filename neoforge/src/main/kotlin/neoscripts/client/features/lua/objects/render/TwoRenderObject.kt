@@ -72,8 +72,24 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
             LuaValue.valueOf("renderPolygon") to RenderPolygonFunction(),
             LuaValue.valueOf("renderCircle") to RenderCircleFunction(),
             LuaValue.valueOf("renderArc") to RenderArcFunction(),
+            LuaValue.valueOf("renderRing") to RenderArcFunction(ArcShape.RING),
+            LuaValue.valueOf("renderSector") to RenderArcFunction(ArcShape.SECTOR),
+            LuaValue.valueOf("renderArcStroke") to RenderArcFunction(ArcShape.STROKE),
             LuaValue.valueOf("renderItemStack") to RenderItemStackFunction()
-        )
+        ) + drawFunctions(false, ::drawPath)
+    }
+
+    private fun drawPath(path: DrawPath): Boolean {
+        val ctx = context ?: return false
+        if (path.filled) {
+            fillPolygonScanlines(ctx, path.points.map { it.x to it.y }, path.color)
+        } else {
+            path.points.zipWithNext { a, b ->
+                drawLine(ctx, Math.round(a.x).toInt(), Math.round(a.y).toInt(),
+                    Math.round(b.x).toInt(), Math.round(b.y).toInt(), path.color, Math.round(path.width))
+            }
+        }
+        return true
     }
 
     override fun get(key: LuaValue): LuaValue {
@@ -356,22 +372,45 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
         }
     }
 
-    private inner class RenderArcFunction : VarArgFunction() {
+    private enum class ArcShape { ARC, RING, SECTOR, STROKE }
+
+    private inner class RenderArcFunction(private val shape: ArcShape = ArcShape.ARC) : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             val ctx = context ?: return NIL
             val cx = args.optint(1, 0)
             val cy = args.optint(2, 0)
             val outer = args.optint(3, 0).coerceIn(0, 2048)
-            val inner = args.optint(4, 0).coerceIn(0, outer)
-            val start = args.optdouble(5, 0.0)
-            val end = args.optdouble(6, Math.PI * 2)
-            val red = args.optint(7, 255)
-            val green = args.optint(8, 255)
-            val blue = args.optint(9, 255)
-            val alpha = args.optint(10, 255)
-            if (outer == 0 || end <= start) return TRUE
-            val color = (alpha and 0xFF shl 24) or (red and 0xFF shl 16) or
-                (green and 0xFF shl 8) or (blue and 0xFF)
+            val inner = when (shape) {
+                ArcShape.SECTOR -> 0
+                ArcShape.STROKE -> outer - args.optint(4, 1).coerceIn(0, outer)
+                else -> args.optint(4, 0).coerceIn(0, outer)
+            }
+            val angleIndex = if (shape == ArcShape.SECTOR) 4 else 5
+            val ring = shape == ArcShape.RING
+            val turn = 2 * Math.PI
+            val start = if (ring) 0.0 else args.optdouble(angleIndex, 0.0)
+            val end = if (ring) turn else args.optdouble(angleIndex + 1, turn)
+            if (inner == outer || !start.isFinite() || !end.isFinite() || end <= start) return TRUE
+            val rgba = if (ring) 5 else angleIndex + 2
+            fun channel(offset: Int) = args.optint(rgba + offset, 255) and 255
+            val color = (channel(3) shl 24) or (channel(0) shl 16) or
+                (channel(1) shl 8) or channel(2)
+
+            // Draw complete rings without a seam or polygon allocation.
+            if (end - start >= turn) {
+                for (dy in -outer..outer) {
+                    val half = sqrt((outer * outer - dy * dy).toDouble()).toInt()
+                    val hole = inner * inner - dy * dy
+                    if (hole <= 0) {
+                        ctx.horizontalLine(cx - half, cx + half, cy + dy, color)
+                    } else {
+                        val edge = kotlin.math.ceil(sqrt(hole.toDouble())).toInt()
+                        ctx.horizontalLine(cx - half, cx - edge, cy + dy, color)
+                        ctx.horizontalLine(cx + edge, cx + half, cy + dy, color)
+                    }
+                }
+                return TRUE
+            }
             val polygon = ArrayList<Pair<Double, Double>>()
             val steps = maxOf(2, kotlin.math.ceil((end - start) * outer / 3.0).toInt().coerceAtMost(512))
             for (i in 0..steps) {

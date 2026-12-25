@@ -56,7 +56,7 @@ public interface PrimitiveCollector {
      * @param texture       reference to texture to render
      * @param shaderColor   colour to apply to the texture (use white if none)
      */
-    void submitTexturedQuad(Vec3 pos, float width, float height, float textureWidth, float textureHeight, Vec3 renderOffset, Identifier texture, float[] shaderColour, float alpha, boolean throughWalls);
+    void submitTexturedQuad(Vec3 pos, float width, float height, float textureWidth, float textureHeight, Vec3 renderOffset, Identifier texture, float[] shaderColour, float alpha, boolean throughWalls, org.joml.Quaternionf rotation);
 
     void submitBlockHologram(BlockPos pos, BlockState state, float alpha);
 
@@ -69,7 +69,7 @@ public interface PrimitiveCollector {
     /**
      * Submits pre-shaped text, avoiding repeated glyph preparation for static text.
      */
-    void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls);
+    void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls, org.joml.Quaternionf rotation);
 
     /**
      * Submits a cylinder without the top or bottom faces.
