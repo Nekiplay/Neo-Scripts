@@ -48,6 +48,8 @@ import net.minecraft.world.item.ShearsItem
 import net.minecraft.world.item.ShieldItem
 import net.minecraft.world.item.TridentItem
 import net.minecraft.world.item.component.ItemLore
+import net.minecraft.resources.Identifier
+import net.minecraft.world.item.component.CustomModelData
 import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.state.BlockState
@@ -182,6 +184,11 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
                 }
                 enchantsTable
             }
+            "model", "model_id", "modelId" -> stack.get(DataComponents.CUSTOM_MODEL_DATA)
+                ?.strings()?.firstOrNull()?.let { valueOf(it) } ?: NIL
+            "custom_model_data", "customModelData" -> stack.get(DataComponents.CUSTOM_MODEL_DATA)
+                ?.floats()?.firstOrNull()?.let { valueOf(it.toDouble()) } ?: NIL
+            "item_model", "itemModel" -> stack.get(DataComponents.ITEM_MODEL)?.let { valueOf(it.toString()) } ?: NIL
             "nbt" -> {
                 val registryLookup = Utils.getRegistryWrapperLookup()
                 val ops = registryLookup.createSerializationContext(NbtOps.INSTANCE)
@@ -310,6 +317,18 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
         if (stack.isEmpty) return
 
         when (val field = key.tojstring()) {
+            "model", "model_id", "modelId" -> setModelData(value, numeric = false)
+            "custom_model_data", "customModelData" -> setModelData(value, numeric = true)
+            "item_model", "itemModel" -> {
+                val model = if (value.isnil()) {
+                    ItemStack(stack.item).get(DataComponents.ITEM_MODEL)
+                } else {
+                    Identifier.tryParse(value.checkjstring())?.takeIf { it.path.isNotEmpty() }
+                        ?: throw LuaError("Invalid item model ID")
+                }
+                if (model == null) stack.remove(DataComponents.ITEM_MODEL)
+                else stack.set(DataComponents.ITEM_MODEL, model)
+            }
             "nbt" -> setNbt(value)
             "enchantments", "enchants", "ench" -> setEnchantments(value, false)
             "hypixel_enchantments", "hypixelEnchantments", "hypixel_ench", "hypixelEnch" ->
@@ -447,6 +466,24 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
             }
             return FALSE
         }
+    }
+
+    private fun setModelData(value: LuaValue, numeric: Boolean) {
+        val data = stack.get(DataComponents.CUSTOM_MODEL_DATA) ?: CustomModelData.EMPTY
+        var floats = data.floats()
+        var strings = data.strings()
+        // Resource packs can reference later indices, so keep their positions on reset.
+        if (numeric) {
+            val number = if (value.isnil()) 0f else value.checkdouble().toFloat()
+            if (!number.isFinite()) throw LuaError("Expected a finite model number")
+            floats = if (value.isnil() && floats.size <= 1) emptyList() else listOf(number) + floats.drop(1)
+        } else {
+            val id = if (value.isnil()) "" else value.checkjstring()
+            strings = if (value.isnil() && strings.size <= 1) emptyList() else listOf(id) + strings.drop(1)
+        }
+        val updated = CustomModelData(floats, data.flags(), strings, data.colors())
+        if (updated == CustomModelData.EMPTY) stack.remove(DataComponents.CUSTOM_MODEL_DATA)
+        else stack.set(DataComponents.CUSTOM_MODEL_DATA, updated)
     }
 
     private fun setNbt(value: LuaValue) {
