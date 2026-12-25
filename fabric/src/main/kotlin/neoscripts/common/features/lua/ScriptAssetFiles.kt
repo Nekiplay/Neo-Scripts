@@ -34,7 +34,7 @@ internal object ScriptAssetFiles {
         val path = directory.resolve(name)
         require(path.toRealPath() == path && Files.isRegularFile(path, NOFOLLOW_LINKS))
         require(Files.size(path) in 1L..MAX_FILE.toLong())
-        return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(MAX_FILE + 1) }
+        return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(Files.size(path).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
             .also { require(it.size in 1..MAX_FILE) }
     }
 }
