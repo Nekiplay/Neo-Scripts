@@ -27,6 +27,9 @@ import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.NumericTag
 import net.minecraft.nbt.StringTag
 import net.minecraft.nbt.Tag
+import net.minecraft.nbt.TagParser
+import net.minecraft.world.item.enchantment.ItemEnchantments
+import org.luaj.vm2.LuaError
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.component.ResolvableProfile
 import com.mojang.authlib.GameProfile
@@ -161,7 +164,7 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
                 }
                 enchantsTable
             }
-            "enchantments", "ench" -> {
+            "enchantments", "enchants", "ench" -> {
                 val enchantsTable = tableOf()
                 val enchantments = stack.get(DataComponents.ENCHANTMENTS)
                 if (enchantments != null) {
@@ -307,6 +310,10 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
         if (stack.isEmpty) return
 
         when (val field = key.tojstring()) {
+            "nbt" -> setNbt(value)
+            "enchantments", "enchants", "ench" -> setEnchantments(value, false)
+            "hypixel_enchantments", "hypixelEnchantments", "hypixel_ench", "hypixelEnch" ->
+                setEnchantments(value, true)
             "display_name" -> {
                 if (!value.isnil()) {
                     val name = Component.literal(value.tojstring())
@@ -439,6 +446,55 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
                 return valueOf(stack.isCorrectToolForDrops(blockState))
             }
             return FALSE
+        }
+    }
+
+    private fun setNbt(value: LuaValue) {
+        val ops = Utils.getRegistryWrapperLookup().createSerializationContext(NbtOps.INSTANCE)
+        val decoded = try {
+            val tag = TagParser.parseCompoundFully(value.checkjstring())
+            ItemStack.CODEC.parse(ops, tag).getOrThrow()
+        } catch (e: Exception) {
+            throw LuaError("Invalid item NBT: ${e.message}")
+        }
+        if (decoded.item != stack.item) throw LuaError("NBT cannot change the item ID")
+        if (decoded.count !in 1..decoded.maxStackSize) throw LuaError("Invalid item count")
+
+        // Remove components absent from the snapshot before applying its values.
+        val components = decoded.components
+        for (type in stack.components.keySet() - components.keySet()) stack.remove(type)
+        stack.applyComponents(components)
+        stack.count = decoded.count
+    }
+
+    private fun setEnchantments(value: LuaValue, hypixel: Boolean) {
+        val levels = CompoundTag()
+        if (!value.isnil()) {
+            val entries = value.checktable()
+            var key: LuaValue = NIL
+            while (true) {
+                val pair = entries.next(key)
+                key = pair.arg1()
+                if (key.isnil()) break
+                val entry = pair.arg(2)
+                val name = if (key.isint()) entry.checktable().get("name").checkjstring() else key.checkjstring()
+                val level = if (key.isint()) entry.get("level") else entry
+                if (name.isBlank() || !level.isint() || level.toint() < 1) {
+                    throw LuaError("Expected an enchantment name and a positive integer level")
+                }
+                levels.putInt(name, level.toint())
+            }
+        }
+
+        if (hypixel) {
+            val data = ItemUtils.getCustomData(stack).copy()
+            if (levels.isEmpty) data.remove("enchantments") else data.put("enchantments", levels)
+            stack.set(DataComponents.CUSTOM_DATA, CustomData.of(data))
+        } else {
+            val ops = Utils.getRegistryWrapperLookup().createSerializationContext(NbtOps.INSTANCE)
+            val enchantments = ItemEnchantments.CODEC.parse(ops, levels)
+                .getOrThrow { LuaError("Invalid enchantments: $it") }
+            stack.set(DataComponents.ENCHANTMENTS, enchantments)
         }
     }
 
