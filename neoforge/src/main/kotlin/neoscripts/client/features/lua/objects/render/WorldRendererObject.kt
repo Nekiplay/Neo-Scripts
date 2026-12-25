@@ -37,6 +37,15 @@ import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
 import org.luaj.vm2.lib.VarArgFunction
 import java.io.File
+import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects
+import com.nekiplay.neoscripts.client.utils.render.ShaderTarget
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
+import net.minecraft.world.entity.Mob
+import com.nekiplay.neoscripts.client.utils.render.primitive.PrimitiveCollectorImpl
+import net.minecraft.client.renderer.entity.state.ItemEntityRenderState
+import com.nekiplay.neoscripts.common.mixins.renderer.VisibleHandsMixin
+import com.nekiplay.neoscripts.client.sugar.toEntity
+import com.nekiplay.neoscripts.client.utils.render.WorldShaders
 import java.io.FileInputStream
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -83,6 +92,63 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
 
     private val functions: Map<LuaValue, LuaValue> by lazy {
         hashMapOf(
+            LuaValue.valueOf("renderShader") to object : VarArgFunction() {
+                override fun invoke(args: Varargs): Varargs {
+                    val first = if (args.arg1() === this@WorldRendererObject) 2 else 1
+                    val target = args.arg(first)
+                    val entity = target.toEntity()
+                    if (entity != null && entity !is net.minecraft.world.entity.LivingEntity)
+                        return varargsOf(FALSE, valueOf("Expected a living entity or target group"))
+                    return try {
+                        val source = args.checkjstring(first + 1)
+                        when (val stage = if (entity == null) target.checkjstring() else null) {
+                            "world", "hand_outline", "hand_item_outline" -> LuaPostEffects.use(stage, source)
+                            "held_outline" -> {
+                                val select = args.checkfunction(first + 2)
+                                val hands = mc.gameRenderer.itemInHandRenderer as VisibleHandsMixin
+                                fun mask(stack: ItemStack, slot: String): Int {
+                                    if (stack.isEmpty) return 0
+                                    val result = select.call(LuaItemStack(stack.copy()), valueOf(slot))
+                                    if (!result.toboolean()) return 0
+                                    return if (result.isnumber()) result.toint() or 0xff000000.toInt() else -1
+                                }
+                                val main = mask(hands.`neo$mainHand`(), "main")
+                                val off = mask(hands.`neo$offHand`(), "off")
+                                if (main != 0 || off != 0) {
+                                    LuaPostEffects.use(stage, source)
+                                    LuaPostEffects.selectHands(main, off)
+                                }
+                            }
+                            "outline", "mob_outline" -> {
+                                val select = args.checkfunction(first + 2)
+                                val states = (context as PrimitiveCollectorImpl).worldState().entityRenderStates
+                                val selected = states.mapNotNull { state ->
+                                    val targetValue = if (stage == "mob_outline") {
+                                        val id = (state as? ShaderTarget)?.`neo$entityId`() ?: return@mapNotNull null
+                                        val mob = mc.level?.getEntity(id) as? Mob ?: return@mapNotNull null
+                                        LuaEntity(mob)
+                                    } else {
+                                        if (state !is ItemEntityRenderState) return@mapNotNull null
+                                        val stack = (state as WorldShaders.DroppedItem).`neo$stack`()
+                                        LuaItemStack(stack.copy())
+                                    }
+                                    val mask = select.call(targetValue)
+                                    if (!mask.toboolean()) return@mapNotNull null
+                                    state to (if (mask.isnumber()) mask.toint() or 0xff000000.toInt() else -1)
+                                }
+                                if (selected.isNotEmpty()) {
+                                    LuaPostEffects.use("outline", source)
+                                    selected.forEach { (state, color) -> state.outlineColor = color }
+                                }
+                            }
+                            else -> WorldShaders.bind(entity?.id ?: stage, source, args.optjstring(first + 2, "auto"))
+                        }
+                        TRUE
+                    } catch (e: Exception) {
+                        varargsOf(FALSE, valueOf(e.message ?: "Shader load failed"))
+                    }
+                }
+            },
             LuaValue.valueOf("renderFilled") to RenderFilledFunction(),
             LuaValue.valueOf("renderFilledCircle") to RenderFilledCircleFunction(),
             LuaValue.valueOf("renderOutline") to RenderOutlineFunction(),

@@ -1,0 +1,32 @@
+-- Replace these paths with your own files. Relative paths start in the game directory.
+local bindings = {
+    hands   = "shaders/fire.gif",
+    players = "shaders/photo.jpg",
+    mobs    = "shaders/photo.jpg",
+    items   = "shaders/metal.png",
+    held    = "shaders/fire.gif",
+    ground  = "shaders/metal.png",
+    sky     = "shaders/sky.png",
+}
+
+-- Each binding lasts one world frame. Remove a row to stop requesting that effect.
+-- A living Lua entity overrides players/mobs. Held and ground override items.
+-- For sky, "cross" expects a horizontal cube net with four columns and three rows.
+--         up
+--   left  front  right  back
+--         down
+-- "repeat" puts the same picture on all six faces. "auto" uses cross for 4:3.
+local failed = {}
+registerWorldRenderer(function(ctx)
+    for target, path in pairs(bindings) do
+        if not failed[target] then
+            local ok, reason = ctx.renderShader(target, path, "auto")
+            if not ok then
+                print(target .. " shader failed for " .. path .. " (" .. reason .. ")")
+                failed[target] = true
+            end
+        end
+    end
+    -- With a living entity from your script you can also call
+    -- ctx.renderShader(entity, "shaders/special.gif")
+end)

@@ -38,6 +38,10 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
     private static final int MAX_OVERWORLD_BUILD_HEIGHT = 319;
     private final boolean isVulkan;
     private final LevelRenderState worldState;
+
+    public LevelRenderState worldState() {
+        return worldState;
+    }
     private final Frustum frustum;
     private @Nullable List<VanillaSubmittable<?>> vanillaSubmittables = null;
     private @Nullable List<FilledBoxRenderState> filledBoxStates = null;

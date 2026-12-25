@@ -287,6 +287,7 @@ object LuaEvents : ClientModule() {
         }
 
         LevelRenderExtractionCallback.EVENT.register({ context: PrimitiveCollector? ->
+            com.nekiplay.neoscripts.client.utils.render.WorldShaders.beginFrame()
             val scripts = LUA_MANAGER?.scripts?.values
             if (scripts == null || !scripts.any { it is LuaClientScript && it.hasWorldRenderCallbacks() }) return@register
 

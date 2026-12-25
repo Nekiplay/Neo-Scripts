@@ -62,6 +62,13 @@
     "renderer.BlockEntityRenderStateAccessor"
   ],
   "client": [
+    "renderer.VisibleHandsMixin",
+    "renderer.LuaPostEffectMixin",
+    "renderer.DroppedItemShaderMixin",
+    "renderer.HandShaderMixin",
+    "renderer.ItemShaderMixin",
+    "renderer.LivingShaderStateMixin",
+    "renderer.SkyShaderMixin",
     "gui.ManageServerScreenMixin",
     "entity.MixinClientPlayerTravel",
     "entity.MixinClientEntityVelocity",
