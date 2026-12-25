@@ -31,6 +31,7 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
+import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket
@@ -368,6 +369,7 @@ class ServerWorldObject @JvmOverloads constructor(val level: ServerLevel?,
             put(valueOf("updatePrivateEntity"), UpdatePrivateEntityFunction())
             put(valueOf("setBlockFor"), SetBlockForPlayerFunction())
             put(valueOf("setPrivateBlock"), SetBlockForPlayerFunction())
+            put(valueOf("sendBlockBreakProgressFor"), SendBlockBreakProgressForFunction())
             put(valueOf("resetBlockFor"), ResetBlockForPlayerFunction())
             put(valueOf("resetPrivateBlock"), ResetBlockForPlayerFunction())
         }
@@ -1166,6 +1168,28 @@ class ServerWorldObject @JvmOverloads constructor(val level: ServerLevel?,
                 ?: return error("Invalid arguments: expected (x, y, z) or BlockPos")
 
             player.connection.send(ClientboundBlockUpdatePacket(lvl, blockPos))
+            return TRUE
+        }
+    }
+
+    /** world.sendBlockBreakProgressFor(player, pos | x, y, z, stage [, breakerId]) */
+    private inner class SendBlockBreakProgressForFunction : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val lvl = level ?: return NIL
+            val player = resolveServerPlayer(lvl, args.arg1())
+                ?: return error("Invalid arguments: expected player (entity, id or name)")
+            if (player.level() !== lvl || player.isRemoved || !player.connection.isAcceptingMessages) return FALSE
+
+            val pos = parseBlockPos(args.arg(2), args.arg(3), args.arg(4))?.immutable()
+                ?: return error("Invalid arguments: expected (x, y, z) or BlockPos")
+            val index = if (args.arg(2).isnumber()) 5 else 3
+            val stage = args.arg(index)
+            if (!stage.isint() || stage.toint() !in -1..9)
+                return error("Expected stage 0..9 or -1 to clear")
+
+            // Keep synthetic IDs separate from normal entity IDs and stable across updates.
+            val breakerId = args.optint(index + 1, pos.hashCode() or Int.MIN_VALUE)
+            player.connection.send(ClientboundBlockDestructionPacket(breakerId, pos, stage.toint()))
             return TRUE
         }
     }
