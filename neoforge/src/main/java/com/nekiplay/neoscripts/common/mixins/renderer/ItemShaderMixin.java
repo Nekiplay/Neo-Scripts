@@ -13,6 +13,9 @@ import net.minecraft.client.renderer.SubmitNodeCollection;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.List;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.model.Model;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.world.item.ItemDisplayContext;
 
@@ -30,14 +33,41 @@ abstract class ItemShaderMixin {
         if (context == ItemDisplayContext.GUI) return quads;
         Identifier id = switch (context) {
             case GROUND -> WorldShaders.get("ground");
-            case FIRST_PERSON_LEFT_HAND, FIRST_PERSON_RIGHT_HAND,
-                 THIRD_PERSON_LEFT_HAND, THIRD_PERSON_RIGHT_HAND -> WorldShaders.get("held");
+            case FIRST_PERSON_LEFT_HAND, FIRST_PERSON_RIGHT_HAND -> WorldShaders.get("held");
+            case THIRD_PERSON_LEFT_HAND, THIRD_PERSON_RIGHT_HAND -> {
+                Identifier thirdPerson = WorldShaders.get("third_person_held");
+                yield thirdPerson != null ? thirdPerson : WorldShaders.get("held");
+            }
             default -> null;
         };
         if (id == null) id = WorldShaders.get("items");
         if (id == null) return quads;
         var type = RenderTypes.entityTranslucent(id);
         return quads.stream().map(q -> neo$map(q, type)).toList();
+    }
+
+    @Inject(method = "submitModel", at = @At("HEAD"))
+    private <S> void neo$captureSpecial(Model<? super S> model, S state, PoseStack pose, RenderType type,
+                                       int light, int overlay, int color, TextureAtlasSprite sprite,
+                                       int outline, ModelFeatureRenderer.CrumblingOverlay breaking, CallbackInfo ci) {
+        LuaPostEffects.captureSpecialHandModel(model, state, pose, light, overlay);
+    }
+
+    @ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true)
+    private RenderType neo$specialHead(RenderType original) {
+        Identifier image = WorldShaders.specialItemImage();
+        return image == null ? original : RenderTypes.entityTranslucent(image);
+    }
+
+    @ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true)
+    private TextureAtlasSprite neo$specialSprite(TextureAtlasSprite sprite) {
+        return WorldShaders.specialItemImage() == null ? sprite : null;
+    }
+
+    @ModifyVariable(method = "submitCustomGeometry", at = @At("HEAD"), argsOnly = true)
+    private RenderType neo$mapPlane(RenderType original) {
+        Identifier image = WorldShaders.consumeMapPlane();
+        return image == null ? original : RenderTypes.entityTranslucent(image);
     }
 
     @Unique

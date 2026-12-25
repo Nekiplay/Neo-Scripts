@@ -4,13 +4,16 @@ local bindings = {
     players = "shaders/photo.jpg",
     mobs    = "shaders/photo.jpg",
     items   = "shaders/metal.png",
-    held    = "shaders/fire.gif",
+    held    = "shaders/fire.gif", -- first-person held items
+    third_person_held = "shaders/third-person.png",
+    map     = "shaders/map.png",
     ground  = "shaders/metal.png",
     sky     = "shaders/sky.png",
 }
 
 -- Each binding lasts one world frame. Remove a row to stop requesting that effect.
--- A living Lua entity overrides players/mobs. Held and ground override items.
+-- A living Lua entity overrides players/mobs. first-person held, third-person held,
+-- map and ground targets have their own image bindings.
 -- For sky, "cross" expects a horizontal cube net with four columns and three rows.
 --         up
 --   left  front  right  back

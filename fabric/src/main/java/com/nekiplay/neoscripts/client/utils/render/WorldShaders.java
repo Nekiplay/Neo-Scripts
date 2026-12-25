@@ -3,12 +3,13 @@ package com.nekiplay.neoscripts.client.utils.render;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.resources.Identifier;
 import java.io.*;
 import java.util.*;
 
 public final class WorldShaders {
-    private static final Set<String> GROUPS = Set.of("hands", "players", "mobs", "items", "held", "ground", "sky");
+    private static final Set<String> GROUPS = Set.of("hands", "players", "mobs", "items", "held", "third_person_held", "ground", "sky", "map");
     private static final Map<File, Asset> cache = new HashMap<>();
     private static final Map<Object, Identifier> bindings = new HashMap<>();
     public interface DroppedItem {
@@ -61,6 +62,40 @@ public final class WorldShaders {
             Minecraft.getInstance().getTextureManager().release(asset.id);
             return true;
         });
+    }
+
+    private static final ThreadLocal<ItemDisplayContext> itemContext = new ThreadLocal<>();
+
+    public static void setItemContext(ItemDisplayContext context) { itemContext.set(context); }
+    public static void clearItemContext() { itemContext.remove(); }
+    public static ItemDisplayContext itemContext() { return itemContext.get(); }
+
+    public static Identifier specialItemImage() {
+        ItemDisplayContext context = itemContext.get();
+        if (context == null) return null;
+        boolean thirdPerson = context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+                || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+        boolean firstPerson = context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
+                || context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;
+        if (!thirdPerson && !firstPerson) return null;
+        Identifier id = thirdPerson ? get("third_person_held") : null;
+        return id != null ? id : get("held");
+    }
+
+    private static final ThreadLocal<Boolean> mapPlane = ThreadLocal.withInitial(() -> false);
+
+    public static void beginMapPlane() {
+        mapPlane.set(true);
+    }
+
+    public static Identifier consumeMapPlane() {
+        if (!mapPlane.get()) return null;
+        mapPlane.set(false);
+        return get("map");
+    }
+
+    public static void endMapPlane() {
+        mapPlane.set(false);
     }
 
     private static boolean cross;

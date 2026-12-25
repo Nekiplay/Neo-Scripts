@@ -6,6 +6,7 @@ import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import org.joml.Matrix4f;
@@ -15,6 +16,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 import net.minecraft.client.renderer.SubmitNodeStorage;
@@ -41,7 +43,12 @@ public final class LuaPostEffects {
     private static boolean armCaptured;
     private static int leftMask, rightMask;
     private record HandLayer(Matrix4f pose, List<BakedQuad> quads, int color) {}
+    private record SpecialHandMesh(GpuBuffer vertices, int indexCount) implements AutoCloseable {
+        @Override public void close() { vertices.close(); }
+    }
     private static final List<HandLayer> handLayers = new ArrayList<>();
+    private static final List<SpecialHandMesh> specialHandMeshes = new ArrayList<>();
+    private static DynamicTexture whiteMaskTexture;
     private static boolean missingGeometry;
 
     public static void beginFrame() {
@@ -53,6 +60,8 @@ public final class LuaPostEffects {
         armCaptured = false;
         leftMask = rightMask = 0;
         handLayers.clear();
+        specialHandMeshes.forEach(SpecialHandMesh::close);
+        specialHandMeshes.clear();
     }
 
     private static String source(String input) throws IOException {
@@ -114,15 +123,63 @@ public final class LuaPostEffects {
         }
     }
 
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static void captureSpecialHandModel(Model model, Object state, PoseStack pose, int light, int overlay) {
+        ItemDisplayContext context = WorldShaders.itemContext();
+        if (context == null || held == null) return;
+        int color = switch (context) {
+            case FIRST_PERSON_LEFT_HAND -> leftMask;
+            case FIRST_PERSON_RIGHT_HAND -> rightMask;
+            case THIRD_PERSON_LEFT_HAND -> {
+                Identifier image = WorldShaders.get("third_person_held");
+                yield image == null ? 0 : -1;
+            }
+            case THIRD_PERSON_RIGHT_HAND -> {
+                Identifier image = WorldShaders.get("third_person_held");
+                yield image == null ? 0 : -1;
+            }
+            default -> 0;
+        };
+        if (color == 0) return;
+        var format = DefaultVertexFormat.POSITION_TEX_COLOR;
+        try (var bytes = new ByteBufferBuilder(4096)) {
+            var out = new BufferBuilder(bytes, PrimitiveTopology.QUADS, format);
+            model.setupAnim(state);
+            model.renderToBuffer(pose, out, light, overlay, color);
+            try (MeshData mesh = out.build()) {
+                if (mesh != null) {
+                    int count = mesh.drawState().indexCount();
+                    // Copy the mesh into a GPU-owned buffer before ByteBufferBuilder closes.
+                    GpuBuffer vertices = RenderSystem.getDevice().createBuffer(
+                            () -> "Held special model mask vertices", GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
+                    specialHandMeshes.add(new SpecialHandMesh(vertices, count));
+                }
+            }
+        }
+    }
+
+    private static Identifier whiteTexture() {
+        if (whiteMaskTexture == null) {
+            var pixels = new com.mojang.blaze3d.platform.NativeImage(1, 1, false);
+            pixels.setPixel(0, 0, -1);
+            whiteMaskTexture = new DynamicTexture(() -> "NeoScripts hand mask white", pixels);
+            var id = Identifier.fromNamespaceAndPath("neoscripts", "hand_mask_white");
+            Minecraft.getInstance().getTextureManager().register(id, whiteMaskTexture);
+            return id;
+        }
+        return Identifier.fromNamespaceAndPath("neoscripts", "hand_mask_white");
+    }
+
     public static void drawHands(FeatureRenderDispatcher dispatcher, SubmitNodeStorage storage) {
         dispatcher.renderAllFeatures(storage);
         // Combined mode takes priority over separate outlines. Do not clear the
         // arm between draws: the shader must see a single alpha silhouette.
         if (combined != null) {
-            if (!armCaptured && handLayers.isEmpty()) return;
+            if (!armCaptured && handLayers.isEmpty() && specialHandMeshes.isEmpty()) return;
             if (!armCaptured) clearHandMask();
             for (var layer : handLayers) drawLayer(layer);
             handLayers.clear();
+            drawSpecialHandMeshes();
             armCaptured = false;
             compositeHand(combined);
             return;
@@ -132,7 +189,7 @@ public final class LuaPostEffects {
             armCaptured = false;
         }
         if (held == null) return;
-        if (handLayers.isEmpty()) {
+        if (handLayers.isEmpty() && specialHandMeshes.isEmpty()) {
             if (!missingGeometry) com.mojang.logging.LogUtils.getLogger().warn(
                     "held_outline selected an item but no first-person baked quads were submitted");
             missingGeometry = true;
@@ -142,6 +199,7 @@ public final class LuaPostEffects {
         clearHandMask();
         for (var layer : handLayers) drawLayer(layer);
         handLayers.clear();
+        drawSpecialHandMeshes();
         compositeHand(held);
     }
 
@@ -199,15 +257,31 @@ public final class LuaPostEffects {
         }
     }
 
+    private static void drawSpecialHandMeshes() {
+        Identifier white = whiteTexture();
+        try {
+            for (var mesh : specialHandMeshes) {
+                drawMaskBuffer(mesh.vertices(), mesh.indexCount(), white);
+            }
+        } finally {
+            specialHandMeshes.forEach(SpecialHandMesh::close);
+            specialHandMeshes.clear();
+        }
+    }
+
     private static void drawMaskMesh(MeshData mesh, Identifier textureId) {
+        try (var vertices = RenderSystem.getDevice().createBuffer(() -> "Hand mask vertices",
+                GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer())) {
+            drawMaskBuffer(vertices, mesh.drawState().indexCount(), textureId);
+        }
+    }
+
+    private static void drawMaskBuffer(GpuBuffer vertices, int count, Identifier textureId) {
         var texture = Minecraft.getInstance().getTextureManager().getTexture(textureId);
         var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-        int count = mesh.drawState().indexCount();
         var indexBuffer = indices.getBuffer(count);
         var transforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
-        try (var vertices = RenderSystem.getDevice().createBuffer(() -> "Hand mask vertices",
-                     GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
-             var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                      () -> "Hand silhouette", handMask.getColorTextureView(), Optional.empty(),
                      handMask.getDepthTextureView(), OptionalDouble.empty())) {
             pass.setPipeline(RenderPipelines.OUTLINE_NO_CULL);
