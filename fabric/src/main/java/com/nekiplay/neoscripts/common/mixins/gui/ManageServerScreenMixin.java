@@ -35,7 +35,7 @@ public abstract class ManageServerScreenMixin extends Screen {
             neoLabel();
         }).bounds(width / 2 - 100, height / 4 + 94, 200, 18).build());
         neoButton.setTooltip(Tooltip.create(Component.literal(
-            "Allow lets this server run Lua scripts on your client without asking each time.")));
+            "Allow runs Lua scripts from this server automatically.")));
         neoRefresh();
         neoLabel();
     }

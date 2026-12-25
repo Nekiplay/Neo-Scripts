@@ -7,9 +7,9 @@ import java.nio.file.Path
 /** Both peers enforce the same limits. No paths or executable files on the wire. */
 internal object ScriptAssetFiles {
     const val CHUNK = 21 * 1024 // 28 KiB as Base64, below the UTF-8 packet limit
-    const val MAX_FILES = 16
-    const val MAX_FILE = 8 * 1024 * 1024
-    const val MAX_TOTAL = 16 * 1024 * 1024
+    const val MAX_FILES = 512
+    const val MAX_FILE = 4L * 1024 * 1024 * 1024
+    const val MAX_TOTAL = MAX_FILE * MAX_FILES
     private val filename = Regex("[a-zA-Z0-9_-]{1,64}\\.(png|jpg|jpeg|ttf|otf)", RegexOption.IGNORE_CASE)
     private val device = Regex("(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])")
 

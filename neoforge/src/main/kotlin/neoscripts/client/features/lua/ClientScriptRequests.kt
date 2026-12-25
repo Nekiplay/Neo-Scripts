@@ -93,7 +93,7 @@ object ClientScriptRequests {
             }
         }, Component.literal("Neo Scripts | $name"),
             Component.literal("Server $address wants to run a Lua script on your client.$resourceInfo " +
-                "Only run it if you trust this server."),
+                "The script can use Neo Scripts client events and Lua libraries."),
             Component.literal("Run this session"), Component.literal("Decline"))
         prompt = screen
         mc.gui.setScreen(screen)

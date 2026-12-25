@@ -8,7 +8,7 @@ On the Add Server or Edit Server screen, use the **Neo Scripts** button below th
 * **Deny** automatically rejects all requests.
 * **Allow** automatically runs every script the server sends.
 
-Only allow scripts from server operators you trust. Scripts can receive keystrokes, chat messages, and game world data through events. They can also send data to the connected game server. There are no limits on execution time or memory use.
+Scripts can receive keystrokes, chat messages, and game world data through events. They can also send data to the connected game server. There are no limits on execution time or memory use.
 
 Neo Scripts stores the policy for the exact address you entered in `config/neoscripts/server-scripts.properties`. Removing a server from your server list does not delete its policy. Reset the policy if the address changes hands.
 
