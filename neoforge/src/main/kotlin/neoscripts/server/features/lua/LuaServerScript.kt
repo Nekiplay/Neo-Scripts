@@ -1017,6 +1017,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
 
         val t = baseEventTable(player, level, hand)
         t.set("blockpos", LuaBlockPos(hit.blockPos))
+        t.set("blockstate", LuaBlockState(level.getBlockState(hit.blockPos)))
         t.set("direction", LuaDirection(hit.direction))
         return invokeCancellable(callbacks, t)
     }

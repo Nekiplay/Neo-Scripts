@@ -4,6 +4,7 @@ import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.core.LuaDir
 import com.nekiplay.neoscripts.client.sugar.getFormattedString
 import com.nekiplay.neoscripts.client.sugar.isDirection
 import com.nekiplay.neoscripts.client.sugar.toDirection
+import com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks
 import net.minecraft.core.Direction
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.level.block.Block
@@ -29,13 +30,13 @@ class LuaBlockState(var blockState: BlockState) : LuaUserdata(blockState) {
         return when (val field = key.tojstring()) {
             "javaClass", "class" -> JavaInstance(blockState);
             "id" -> valueOf(Block.getId(blockState))
-            "identifier" -> valueOf(BuiltInRegistries.BLOCK.wrapAsHolder(blockState.block).registeredName)
+            "identifier" -> valueOf(RuntimeBlocks.definition(blockState)?.id ?: BuiltInRegistries.BLOCK.wrapAsHolder(blockState.block).registeredName)
             "translation_id" -> valueOf(blockState.block.descriptionId)
-            "name" -> valueOf(blockState.block.name.getFormattedString())
+            "name" -> valueOf(RuntimeBlocks.definition(blockState)?.name ?: blockState.block.name.getFormattedString())
             "type" -> valueOf(blockState.toString())
-            "hardness" -> valueOf(blockState.block.friction.toDouble())
+            "hardness" -> valueOf(RuntimeBlocks.definition(blockState)?.block?.hardness?.toDouble() ?: blockState.block.friction.toDouble())
             "blast_resistance", "blastResistance" -> valueOf(blockState.block.explosionResistance.toDouble())
-            "is_solid", "isSolid" -> valueOf(blockState.isSolid)
+            "is_solid", "isSolid" -> valueOf(RuntimeBlocks.definition(blockState)?.block?.collision ?: blockState.isSolid)
             "is_liquid", "isLiquid" -> valueOf(blockState.liquid())
             "is_air", "isAir" -> valueOf(blockState.isAir)
             "age" -> {

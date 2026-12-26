@@ -3,6 +3,7 @@ package com.nekiplay.neoscripts.client.features.lua.objects.misc
 import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.client.features.lua.ServerAssets
 import com.nekiplay.neoscripts.common.features.lua.RuntimeItems
+import com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
@@ -25,12 +26,40 @@ internal object ReliefModels {
     private var queued = false
     private val sessionModels = linkedMapOf<ServerAssets, Map<Identifier, ByteArray>>()
 
+    private fun blockFiles(files: MutableMap<Identifier, ByteArray>, path: String, model: String) {
+        files[Identifier.parse("neoscripts:blockstates/$path.json")] =
+            """{"variants":{"":{"model":"$model"}}}""".toByteArray()
+        files[Identifier.parse("neoscripts:items/$path.json")] =
+            """{"model":{"type":"minecraft:model","model":"$model"}}""".toByteArray()
+    }
+
+    private val fallback by lazy {
+        mutableMapOf<Identifier, ByteArray>().apply {
+            for (index in 0 until RuntimeBlocks.COUNT) {
+                blockFiles(this, RuntimeBlocks.carrier(index).path, "minecraft:block/stone")
+            }
+        }
+    }
+
     @Synchronized fun installSession(owner: ServerAssets, definitions: List<RuntimeItems.Definition>): Boolean {
         val files = mutableMapOf<Identifier, ByteArray>()
         for (def in definitions) {
-            val texture = def.texture ?: continue
             val path = def.model.path
             fun id(key: String) = Identifier.fromNamespaceAndPath("neoscripts", key)
+            if (def.block != null) {
+                val model = if (def.texture == null) def.block.model.toString() else {
+                    val sprite = "neoscripts:block/$path"
+                    files[id("textures/block/$path.png")] =
+                        java.nio.file.Files.readAllBytes(java.nio.file.Path.of(owner.shaderImage(def.texture)))
+                    files[id("models/block/$path.json")] =
+                        """{"parent":"minecraft:block/cube_all","textures":{"all":"$sprite"}}""".toByteArray()
+                    sprite
+                }
+                blockFiles(files, def.base.path, model)
+                files[id("items/$path.json")] = files.getValue(id("items/${def.base.path}.json"))
+                continue
+            }
+            val texture = def.texture ?: continue
             files[id("textures/item/$path.png")] = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(owner.shaderImage(texture)))
             files[id("models/item/$path.json")] =
                 """{"parent":"minecraft:item/generated","textures":{"layer0":"neoscripts:item/$path"}}""".toByteArray()
@@ -51,7 +80,7 @@ internal object ReliefModels {
             override fun openPrimary(info: PackLocationInfo): PackResources = Snapshot(emptyMap())
             override fun openFull(info: PackLocationInfo, metadata: Pack.Metadata): PackResources =
                 synchronized(this@ReliefModels) {
-                    val files = mutableMapOf<Identifier, ByteArray>()
+                    val files = fallback.toMutableMap()
                     for (group in models.values) for ((key, json) in group) files[key] = json.toByteArray()
                     for (group in replacements.values) files.putAll(group)
                     for (group in sessionModels.values) files.putAll(group)

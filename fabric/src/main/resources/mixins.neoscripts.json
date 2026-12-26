@@ -4,6 +4,7 @@
   "package": "com.nekiplay.neoscripts.common.mixins",
   "mixins": [
     "RuntimeItemArgumentMixin",
+    "RuntimeBlockArgumentMixin",
     "ClientChunkManagerMixin",
     "ClientPlayerInteractionManagerAccessor",
     "GameRendererMixin",

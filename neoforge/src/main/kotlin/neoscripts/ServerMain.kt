@@ -130,6 +130,7 @@ object ServerMain {
     }
 
     fun registerStartupContent() {
+        com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks.register()
         val autostartDir = NeoPlatform.gameDir.resolve(MOD_ID).resolve("autostart")
         Files.createDirectories(autostartDir)
         Files.createDirectories(CONFIG_DIR.resolve("server-modules"))

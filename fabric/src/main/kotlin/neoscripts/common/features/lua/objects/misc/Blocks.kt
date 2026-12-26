@@ -33,6 +33,7 @@ class Blocks : LuaValue() {
     class GetFromIdentifier : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             if (args.arg(1).isstring()) {
+                com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks.state(args.checkjstring(1))?.let { return LuaBlockState(it) }
                 val optional = BuiltInRegistries.BLOCK.get(Identifier.parse(args.arg(1).tojstring()))
                 if (optional.isPresent) {
                     val state = LuaBlockState(optional.get().value().defaultBlockState())
@@ -71,6 +72,8 @@ class Blocks : LuaValue() {
             var index = 1
 
             for (block in BuiltInRegistries.BLOCK) {
+                if (com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks.isCarrier(block) &&
+                    com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks.definition(block.defaultBlockState()) == null) continue
                 blocksList.set(index++,
                     LuaBlockState(block.defaultBlockState())
                 )

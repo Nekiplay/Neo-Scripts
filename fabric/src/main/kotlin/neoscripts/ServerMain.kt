@@ -99,6 +99,7 @@ object ServerMain : ModInitializer {
     }
 
     override fun onInitialize() {
+        com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks.register()
 
         Runtime.getRuntime().addShutdownHook(Thread(Runnable { saveConfig() }))
 

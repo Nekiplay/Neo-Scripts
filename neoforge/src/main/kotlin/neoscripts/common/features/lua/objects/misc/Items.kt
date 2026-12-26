@@ -2,6 +2,8 @@ package com.nekiplay.neoscripts.common.features.lua.objects.misc
 
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
 import net.minecraft.core.registries.BuiltInRegistries
+import com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks
+import net.minecraft.world.item.BlockItem
 import net.minecraft.resources.Identifier
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
@@ -64,9 +66,10 @@ class Items : LuaValue() {
             val itemsTable = tableOf()
             var index = 1
             for (item in BuiltInRegistries.ITEM) {
-                itemsTable.set(index++,
-                    LuaItemStack(item.defaultInstance)
-                )
+                val stack = if (item is BlockItem && RuntimeBlocks.isCarrier(item.block)) {
+                    RuntimeBlocks.definition(item.block.defaultBlockState())?.stack() ?: continue
+                } else item.defaultInstance
+                itemsTable.set(index++, LuaItemStack(stack))
             }
             return itemsTable
         }
