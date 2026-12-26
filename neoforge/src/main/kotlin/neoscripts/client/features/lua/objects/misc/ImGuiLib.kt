@@ -12,6 +12,7 @@ import imgui.ImFont
 import imgui.ImFontConfig
 import imgui.ImFontGlyphRangesBuilder
 import imgui.ImGui
+import com.nekiplay.neoscripts.client.features.lua.objects.render.Shader2D
 import imgui.flag.*
 import imgui.gl3.ImGuiImplGl3
 import imgui.glfw.ImGuiImplGlfw
@@ -322,7 +323,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
         dl.set("popClipRect", DLPopClipRectFunction())
         dl.set("pushTextureID", DLPushTextureIDFunction())
         dl.set("popTextureID", DLPopTextureIDFunction())
-        dl.set("renderShader", RenderDLShaderFunction())
+        dl.set("renderShader", Shader2D(script, Shader2D.Mode.DRAW_LIST))
     }
 
     override fun get(key: LuaValue): LuaValue {
@@ -397,7 +398,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             LuaValue.valueOf("pushStyleVar") to pushStyleVar(),
             LuaValue.valueOf("popStyleVar") to popStyleVar(),
             LuaValue.valueOf("createFontObject") to LoadFont(),
-            LuaValue.valueOf("renderShader") to RenderShaderFunction(),
+            LuaValue.valueOf("renderShader") to Shader2D(script, Shader2D.Mode.IMGUI),
             LuaValue.valueOf("pushFont") to pushFont(),
             LuaValue.valueOf("popFont") to popFont(),
             LuaValue.valueOf("pushID") to pushID(),
@@ -502,9 +503,6 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
     }
 
     var windowHandle: Long = -1
-    private val reportedShaderErrors = HashSet<String>()
-    private val shaderSamplerName = Regex("[A-Za-z_][A-Za-z0-9_]*")
-    private val shaderTargets2D = setOf("2d", "ui", "imgui", "hud")
 
     fun onGlfwInit() {
         if (windowHandle == -1L) {
@@ -969,155 +967,6 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
                 }
             }
             return FALSE
-        }
-    }
-
-    private inner class RenderShaderFunction : VarArgFunction() {
-        override fun invoke(args: Varargs): Varargs {
-            return try {
-                val first = args.arg(1)
-                val offset = if (first.isstring() && first.tojstring().lowercase() in shaderTargets2D &&
-                    args.narg() >= 2) 2 else 1
-                val input = args.arg(offset)
-                val option = args.arg(offset + 1)
-                val request = if (input.istable() && !input.rawget("source").isnil()) input else null
-                require(request == null || args.narg() == offset) {
-                    "Put all renderShader options in the source table"
-                }
-                val source = request?.rawget("source") ?: input
-                val options = when {
-                    request != null -> request
-                    option.istable() -> option
-                    else -> NIL
-                }
-                val condition = (if (options.isnil()) NIL else options.rawget("condition")).let {
-                    if (it.isnil() && option.isfunction()) option else it
-                }
-                require(condition.isnil() || condition.isfunction()) {
-                    "Expected a shader condition function"
-                }
-                if (condition.isfunction() && !condition.call().toboolean()) return TRUE
-                val images = shaderImages(if (options.isnil()) NIL else options.rawget("textures"))
-                val params = shaderVec4(if (options.isnil()) NIL else options.rawget("params"), 0f,
-                    listOf("x", "y", "z", "w"))
-                val color = shaderVec4(if (options.isnil()) NIL else options.rawget("color"), 1f,
-                    listOf("r", "g", "b", "a"))
-                val resolved = script.serverAssets?.shaderSource(source) ?: source
-                LuaPostEffects.use2D(resolved, images, params, color)
-                TRUE
-            } catch (e: Exception) {
-                val message = e.message ?: "Shader load failed"
-                reportShaderError("2d", message, e)
-                varargsOf(FALSE, valueOf(message))
-            }
-        }
-    }
-
-    private inner class RenderDLShaderFunction : VarArgFunction() {
-        override fun invoke(args: Varargs): Varargs {
-            return try {
-                val input = args.arg(1)
-                val request = if (input.istable() && !input.rawget("source").isnil()) input else null
-                val source = request?.rawget("source") ?: input
-                val option = args.arg(6)
-                val options = when {
-                    request != null -> request
-                    option.istable() -> option
-                    else -> NIL
-                }
-                val condition = (if (options.isnil()) NIL else options.rawget("condition")).let {
-                    if (it.isnil() && option.isfunction()) option else it
-                }
-                require(condition.isnil() || condition.isfunction()) {
-                    "Expected a shader condition function"
-                }
-                if (condition.isfunction() && !condition.call().toboolean()) return TRUE
-                val x = args.checkdouble(2)
-                val y = args.checkdouble(3)
-                val width = args.checkdouble(4)
-                val height = args.checkdouble(5)
-                require(x.isFinite() && y.isFinite() && width.isFinite() && height.isFinite()) {
-                    "Expected a finite rect"
-                }
-                require(width > 0.0 && height > 0.0) { "Expected a positive width and height" }
-                val radius = (if (options.isnil()) NIL else options.rawget("radius")).optdouble(0.0)
-                require(radius.isFinite() && radius >= 0.0) { "Expected a non-negative radius" }
-                val margin = (if (options.isnil()) NIL else options.rawget("margin")).optdouble(32.0)
-                require(margin.isFinite() && margin >= 0.0) { "Expected a non-negative margin" }
-                val under = if (options.isnil()) false else options.rawget("under").optboolean(false)
-                val params = shaderVec4(if (options.isnil()) NIL else options.rawget("params"), 0f,
-                    listOf("x", "y", "z", "w"))
-                val color = shaderVec4(if (options.isnil()) NIL else options.rawget("color"), 1f,
-                    listOf("r", "g", "b", "a"))
-                val images = shaderImages(if (options.isnil()) NIL else options.rawget("textures"))
-                val resolved = script.serverAssets?.shaderSource(source) ?: source
-                val io = ImGui.getIO()
-                val target = Minecraft.getInstance().gameRenderer.mainRenderTarget()
-                val framebufferWidth = target?.width?.toDouble() ?: (io.displaySizeX * io.displayFramebufferScaleX).toDouble()
-                val framebufferHeight = target?.height?.toDouble() ?: (io.displaySizeY * io.displayFramebufferScaleY).toDouble()
-                val scaleX = if (io.displaySizeX > 0f) framebufferWidth / io.displaySizeX else io.displayFramebufferScaleX.toDouble()
-                val scaleY = if (io.displaySizeY > 0f) framebufferHeight / io.displaySizeY else io.displayFramebufferScaleY.toDouble()
-                val rect = floatArrayOf(
-                    (x * scaleX).toFloat(),
-                    (framebufferHeight - (y + height) * scaleY).toFloat(),
-                    (width * scaleX).toFloat(),
-                    (height * scaleY).toFloat()
-                )
-                val pixelRadius = (radius * ((scaleX + scaleY) * 0.5)).toFloat()
-                val pixelMargin = (margin * ((scaleX + scaleY) * 0.5)).toFloat()
-                LuaPostEffects.add2DEffect(resolved, images, rect, pixelRadius, pixelMargin, params, color, under)
-                TRUE
-            } catch (e: Exception) {
-                val message = e.message ?: "Shader load failed"
-                reportShaderError("2d_effect", message, e)
-                varargsOf(FALSE, valueOf(message))
-            }
-        }
-    }
-
-    private fun reportShaderError(target: String, message: String, failure: Exception) {
-        if (!message.startsWith("GLSL compilation/link failed") &&
-            reportedShaderErrors.add("${script.scriptName}:$message")) {
-            com.mojang.logging.LogUtils.getLogger().error(
-                "renderShader failed for target '{}' in '{}': {}", target, script.scriptName, message, failure
-            )
-        }
-    }
-
-    private fun shaderVec4(value: LuaValue, default: Float, keys: List<String>): FloatArray {
-        val result = floatArrayOf(default, default, default, default)
-        if (value.isnil()) return result
-        val table = value.checktable()
-        for (i in 0 until 4) {
-            val indexed = table.get(i + 1)
-            val named = table.get(keys[i])
-            val number = when {
-                indexed.isnumber() -> indexed
-                named.isnumber() -> named
-                else -> null
-            }
-            if (number != null) {
-                val f = number.tofloat()
-                require(f.isFinite()) { "Shader uniform value must be finite" }
-                result[i] = f
-            }
-        }
-        return result
-    }
-
-    private fun shaderImages(value: LuaValue): Map<String, String> {
-        if (value.isnil()) return emptyMap()
-        val table = value.checktable()
-        val keys = table.keys()
-        require(keys.size <= 8) { "Expected at most 8 named textures" }
-        return keys.associate { key ->
-            val name = key.checkjstring()
-            require(shaderSamplerName.matches(name) && !name.startsWith("gl_") &&
-                name != "InSampler" && name != "DepthSampler" && name != "SceneSampler") {
-                "Invalid or reserved sampler: $name"
-            }
-            val path = table.rawget(key).checkjstring()
-            name to (script.serverAssets?.shaderImage(path) ?: path)
         }
     }
 

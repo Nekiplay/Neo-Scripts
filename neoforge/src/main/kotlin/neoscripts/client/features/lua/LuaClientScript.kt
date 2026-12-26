@@ -112,7 +112,7 @@ class LuaClientScript(
     private val renderWorldCallbacks = ArrayList<LuaValue>()
     @Volatile
     private var renderWorldCallbacksArr: Array<LuaValue> = emptyArray()
-    val guiButtons = GuiButtons(name, serverApi)
+    val guiButtons = GuiButtons(this, serverApi)
     private val render2DCallbacks = ArrayList<LuaValue>()
     private val keyEventCallbacks = ArrayList<LuaValue>()
     private val messageEventCallbacks = ArrayList<LuaValue>()
@@ -1528,8 +1528,7 @@ class LuaClientScript(
             render2DCallbacks.toTypedArray()
         }
 
-        val renderContext = TwoRenderObject(context, scriptName)
-        val minecraft = net.minecraft.client.Minecraft.getInstance()
+        val renderContext = TwoRenderObject(context, this)
         for (callback in callbacks) {
             try {
                 callback.call(renderContext)

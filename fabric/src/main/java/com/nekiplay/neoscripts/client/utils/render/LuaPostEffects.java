@@ -509,6 +509,44 @@ public final class LuaPostEffects {
                 Math.max(margin, 0f), copy4(params, 0f), copy4(color, 1f), under));
     }
 
+    // HUD extraction precedes GUI rendering. Keep these requests independent of
+    // ImGui's per-script layer and the world renderer's beginFrame reset.
+    private static final List<UiEffect> hudShaders = new ArrayList<>();
+
+    public static void addHudShader(LuaValue input, Map<String, String> images, float[] rect, float radius,
+                                    float margin, float[] params, float[] color, boolean under) throws IOException {
+        var compiled = compile(rect == null ? "2d" : "2d_effect", input, images);
+        hudShaders.add(new UiEffect(compiled.program, compiled.images, rect, radius, margin, params, color, under));
+    }
+
+    public static void clearHudShaders() {
+        hudShaders.clear();
+    }
+
+    public static void drawHudShaders(RenderTarget main, boolean under) {
+        if (main == null || hudShaders.isEmpty()) return;
+        for (var effect : hudShaders) {
+            if (effect.under != under) continue;
+            try {
+                prepareScratch(main.width, main.height);
+                var encoder = RenderSystem.getDevice().createCommandEncoder();
+                if (effect.rect == null) {
+                    var rect = new float[]{0f, 0f, main.width, main.height};
+                    renderInto(encoder, effect.program, main, scratch, main, effect.images,
+                            uniformData(rect, 0f, effect.params, effect.color), true);
+                    scratch.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
+                } else {
+                    // Snapshot before blending so neither sampler reads the active attachment.
+                    encoder.copyTextureToTexture(main.getColorTexture(), scratch.getColorTexture(),
+                            0, 0, 0, 0, 0, main.width, main.height);
+                    renderEffect(encoder, effect, scratch, main, scratch);
+                }
+            } catch (RuntimeException e) {
+                com.mojang.logging.LogUtils.getLogger().error("HUD shader pass failed", e);
+            }
+        }
+    }
+
     private static float[] copy4(float[] values, float fallback) {
         var result = new float[]{fallback, fallback, fallback, fallback};
         if (values != null) for (int i = 0; i < 4 && i < values.length; i++) result[i] = values[i];
@@ -688,6 +726,7 @@ public final class LuaPostEffects {
     }
 
     public static void close() {
+        clearHudShaders();
         if (scratch != null) scratch.destroyBuffers();
         scratch = null;
         if (silhouetteMask != null) silhouetteMask.destroyBuffers();

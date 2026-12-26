@@ -3,6 +3,7 @@ package com.nekiplay.neoscripts.common.mixins;
 import com.nekiplay.neoscripts.ClientMain;
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript;
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.Textures;
+import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -28,8 +29,19 @@ public class GameRendererMixin {
         }
     }
 
+    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V"))
+    private void neo$beforeGui(CallbackInfo ci) {
+        LuaPostEffects.drawHudShaders(((GameRenderer) (Object) this).mainRenderTarget(), true);
+    }
+
+    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V", shift = At.Shift.AFTER))
+    private void neo$afterGui(CallbackInfo ci) {
+        LuaPostEffects.drawHudShaders(((GameRenderer) (Object) this).mainRenderTarget(), false);
+    }
+
     @Inject(method = "render", at = @At("RETURN"))
     private void runTickTail(CallbackInfo ci) {
+        LuaPostEffects.clearHudShaders();
         try {
             Textures.onFrameRendered();
         } catch (Exception ignored) {

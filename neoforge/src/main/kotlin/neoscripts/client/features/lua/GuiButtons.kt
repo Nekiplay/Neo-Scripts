@@ -14,7 +14,8 @@ import org.lwjgl.glfw.GLFW
 import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 
-class GuiButtons internal constructor(private val name: String, private val serverApi: ServerLuaApi? = null) {
+class GuiButtons internal constructor(private val script: LuaClientScript, private val serverApi: ServerLuaApi? = null) {
+    private val name = script.name
     private val callbacks = CopyOnWriteArrayList<LuaValue>()
     private val mouseCallbacks = CopyOnWriteArrayList<LuaValue>()
     private var screen: WeakReference<Screen>? = null
@@ -63,7 +64,7 @@ class GuiButtons internal constructor(private val name: String, private val serv
             set("imageWidth", bounds?.`neoscripts$getWidth`() ?: s.width)
             set("imageHeight", bounds?.`neoscripts$getHeight`() ?: s.height)
         }
-        val renderer = TwoRenderObject(g, name).let { serverApi?.expose(it) ?: it }
+        val renderer = TwoRenderObject(g, script).let { serverApi?.expose(it) ?: it }
         val previous = TwoRenderObject.context
         TwoRenderObject.context = g
         try {

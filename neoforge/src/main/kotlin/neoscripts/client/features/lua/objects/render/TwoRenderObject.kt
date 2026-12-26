@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.render
 
+import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.ClientMain.mcSafe as mc
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
@@ -24,7 +25,8 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 
-class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptId: String? = null): LuaValue() {
+class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script: LuaClientScript): LuaValue() {
+    private val scriptId = script.scriptName
     // Кэш для загруженных текстур с разделением по скриптам
     companion object {
         val textureCache = ConcurrentHashMap<String, MutableMap<String, Identifier>>()
@@ -66,6 +68,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
             LuaValue.valueOf("getWindowScale") to GetWindowScaleFunction(),
             LuaValue.valueOf("getTextWidth") to GetTextWidthFunction(),
             LuaValue.valueOf("renderText") to RenderTextFunction(),
+            LuaValue.valueOf("renderShader") to Shader2D(script, Shader2D.Mode.HUD),
             LuaValue.valueOf("renderImage") to RenderImageFunction(),
             LuaValue.valueOf("renderRect") to RenderRectFunction(),
             LuaValue.valueOf("renderLine") to RenderLineFunction(),
@@ -205,7 +208,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
     private inner class ClearImageCacheFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             // Очищаем кэш текстур только для текущего скрипта
-            scriptId?.let { clearScriptCache(it) }
+            clearScriptCache(scriptId)
             return NIL
         }
     }
@@ -214,7 +217,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val scriptI
      * Загружает текстуру из файла и возвращает её Identifier
      */
     private fun loadTexture(path: String): Identifier? {
-        val scriptCacheId = scriptId ?: "2d_global"
+        val scriptCacheId = scriptId
 
         // Проверяем кэш для текущего скрипта
         val scriptCache = textureCache.getOrPut(scriptCacheId) { ConcurrentHashMap() }
