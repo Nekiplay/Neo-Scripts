@@ -34,7 +34,9 @@ void main() {
 }
 ]]
 
+selection.source = fragment
+selection.condition = shouldDraw
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("block_outline", fragment, selection, shouldDraw)
+    local ok, err = ctx.renderShader("block_outline", selection)
     if not ok then error(err) end
 end)

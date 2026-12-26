@@ -16,7 +16,7 @@ local conditions = {
 local errors = {}
 registerWorldRenderer(function(ctx)
     for target, path in pairs(textures) do
-        local ok, err = ctx.renderShader(target, path, "auto", conditions[target])
+        local ok, err = ctx.renderShader(target, {source = path, condition = conditions[target]})
         if not ok and errors[target] ~= err then
             print(target .. " (" .. path .. ") " .. tostring(err))
         end

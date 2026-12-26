@@ -49,6 +49,6 @@ local function selectDiamond(stack, hand)
 end
 
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("held_outline", fragment, selectDiamond)
+    local ok, err = ctx.renderShader("held_outline", {source = fragment, select = selectDiamond})
     if not ok then error(err) end
 end)

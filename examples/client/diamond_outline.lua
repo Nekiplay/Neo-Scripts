@@ -30,6 +30,6 @@ local function mask(stack)
 end
 
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("outline", fragment, mask)
+    local ok, err = ctx.renderShader("outline", {source = fragment, select = mask})
     if not ok then error(err) end
 end)

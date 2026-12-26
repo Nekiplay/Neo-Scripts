@@ -9,12 +9,12 @@ import javax.imageio.ImageIO;
 import org.w3c.dom.Node;
 
 // GIF frames may contain only a changed rectangle of the logical screen.
-record ShaderImage(int width, int height, List<int[]> frames, List<Long> ends) {
+public record ShaderImage(int width, int height, List<int[]> frames, List<Long> ends) {
     private static int attr(Node node, String key) {
         return Integer.parseInt(node.getAttributes().getNamedItem(key).getNodeValue());
     }
 
-    static ShaderImage read(File file) throws IOException {
+    public static ShaderImage read(File file) throws IOException {
         try (var input = ImageIO.createImageInputStream(file)) {
             if (input == null) throw new IOException("Cannot open " + file);
             var readers = ImageIO.getImageReaders(input);

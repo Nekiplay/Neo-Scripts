@@ -10,11 +10,19 @@ internal object ScriptAssetFiles {
     const val MAX_FILES = 512
     const val MAX_FILE = 4L * 1024 * 1024 * 1024
     const val MAX_TOTAL = MAX_FILE * MAX_FILES
-    private val filename = Regex("[a-zA-Z0-9_-]{1,64}\\.(png|jpg|jpeg|ttf|otf)", RegexOption.IGNORE_CASE)
+    private val filename = Regex("[a-zA-Z0-9_-]{1,64}\\.(png|jpg|jpeg|ttf|otf|gif|glsl|frag|fsh|vert|vsh|geom|gsh|tesc|tese|comp|csh)", RegexOption.IGNORE_CASE)
     private val device = Regex("(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])")
 
     fun valid(name: String) = name.all { it.code < 128 } && filename.matches(name) &&
         !device.matches(name.substringBefore('.'))
+
+    private val shaders = setOf("glsl", "frag", "fsh", "vert", "vsh", "geom", "gsh", "tesc", "tese", "comp", "csh")
+    fun isShader(name: String) = name.substringAfterLast('.').lowercase() in shaders
+    fun limit(name: String): Long = when {
+        isShader(name) -> 1024L * 1024
+        name.endsWith(".gif", true) -> 32L * 1024 * 1024
+        else -> MAX_FILE
+    }
 
     fun isFont(name: String) = name.substringAfterLast('.').lowercase() in setOf("ttf", "otf")
 
@@ -33,8 +41,8 @@ internal object ScriptAssetFiles {
         require(valid(name))
         val path = directory.resolve(name)
         require(path.toRealPath() == path && Files.isRegularFile(path, NOFOLLOW_LINKS))
-        require(Files.size(path) in 1L..MAX_FILE)
+        require(Files.size(path) in 1L..limit(name))
         return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(Files.size(path).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
-            .also { require(it.size.toLong() in 1L..MAX_FILE) }
+            .also { require(it.size.toLong() in 1L..limit(name)) }
     }
 }

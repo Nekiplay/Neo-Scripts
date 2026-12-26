@@ -76,7 +76,7 @@ object ClientScriptRequests {
                         id: String, name: String, source: String, count: Int) {
         val mc = Minecraft.getInstance()
         if (policy == "allow") return reply(id, accept(id, source, count))
-        val resourceInfo = if (count > 0) " The script includes $count image or font file(s)." else ""
+        val resourceInfo = if (count > 0) " The script includes $count image, shader or font file(s)." else ""
         val shown = System.nanoTime()
         lateinit var screen: ConfirmScreen
         screen = ConfirmScreen({ yes ->

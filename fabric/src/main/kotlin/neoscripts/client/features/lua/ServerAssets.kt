@@ -17,16 +17,25 @@ internal class ServerAssets(private val config: Path) : AutoCloseable {
     private var directory: Path? = null
     private val files = mutableMapOf<String, Path>()
     private var closed = false
-    var bytes = 0
+    var bytes = 0L
         private set
 
     @Synchronized
     fun install(name: String, data: ByteArray) {
-        require(!closed && Rules.valid(name) && data.size in 1..Rules.MAX_FILE)
+        require(!closed && Rules.valid(name) && data.size in 1..Rules.limit(name))
         val key = name.lowercase()
         require(key !in files && files.size < Rules.MAX_FILES * 2)
         val font = Rules.isFont(name)
-        val content = if (font) {
+        val gif = key.endsWith(".gif")
+        val shader = Rules.isShader(key)
+        val content = if (shader) {
+            val text = data.decodeToString(throwOnInvalidSequence = true)
+            require(text.trimStart().startsWith("#version") && 0.toChar() !in text)
+            data
+        } else if (gif) {
+            checkGif(data)
+            data
+        } else if (font) {
             Font.createFont(Font.TRUETYPE_FONT, data.inputStream())
             data
         } else checkedImage(data)
@@ -37,13 +46,58 @@ internal class ServerAssets(private val config: Path) : AutoCloseable {
             it.toFile().deleteOnExit()
         }
         check(dir.toRealPath() == dir)
-        val file = dir.resolve(if (font) key else "$key.png")
+        val file = dir.resolve(if (font || shader || gif) key else "$key.png")
         Files.newOutputStream(file, CREATE_NEW, NOFOLLOW_LINKS).use { output ->
             files[key] = file
             file.toFile().deleteOnExit()
             output.write(content)
         }
         bytes += cost
+    }
+
+    private fun checkGif(data: ByteArray) {
+        MemoryCacheImageInputStream(data.inputStream()).use { input ->
+            val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: error("Unsupported GIF")
+            try {
+                require(reader.formatName.equals("gif", true))
+                reader.input = input
+                val screen = reader.streamMetadata.let { it.getAsTree(it.nativeMetadataFormatName) }
+                    .firstChild.nextSibling.attributes
+                val w = screen.getNamedItem("logicalScreenWidth").nodeValue.toInt()
+                val h = screen.getNamedItem("logicalScreenHeight").nodeValue.toInt()
+                val count = reader.getNumImages(true)
+                require(w in 1..4096 && h in 1..4096 && count in 1..4096 && w.toLong() * h * count <= 16_777_216)
+                for (i in 0 until count) require(reader.getWidth(i) in 1..w && reader.getHeight(i) in 1..h)
+            } finally {
+                reader.dispose()
+            }
+        }
+    }
+
+    @Synchronized
+    fun shaderImage(name: String): String {
+        require(!closed && Rules.valid(name) && !Rules.isFont(name) && !Rules.isShader(name))
+        return files[name.lowercase()]?.toString() ?: error("Missing server image: $name")
+    }
+
+    // Only the files belonging to this request may be passed to the renderer.
+    @Synchronized
+    fun shaderSource(source: org.luaj.vm2.LuaValue): org.luaj.vm2.LuaValue {
+        check(!closed)
+        fun resolvePart(part: org.luaj.vm2.LuaValue, stage: Boolean): org.luaj.vm2.LuaValue {
+            val name = part.checkjstring()
+            if (name.trimStart().startsWith("#version")) return part
+            require(Rules.valid(name) && !Rules.isFont(name) && (!stage || Rules.isShader(name))) {
+                "Expected inline GLSL or a supplied shader asset"
+            }
+            val path = files[name.lowercase()] ?: error("Missing server shader asset: $name")
+            return org.luaj.vm2.LuaValue.valueOf(path.toString())
+        }
+        if (!source.istable()) return resolvePart(source, false)
+        val table = source.checktable()
+        return org.luaj.vm2.LuaTable().also { out ->
+            for (key in table.keys()) out.rawset(key, resolvePart(table.rawget(key), true))
+        }
     }
 
     private fun checkedImage(data: ByteArray): ByteArray {
@@ -68,7 +122,7 @@ internal class ServerAssets(private val config: Path) : AutoCloseable {
 
     @Synchronized
     fun resolve(name: String, font: Boolean): String {
-        require(!closed && Rules.valid(name) && Rules.isFont(name) == font)
+        require(!closed && Rules.valid(name) && !Rules.isShader(name) && Rules.isFont(name) == font)
         val key = name.lowercase()
         // Local assets use exactly the same validation as downloads, once per script.
         if (key !in files) install(name, Rules.read(Rules.directory(config), name))
@@ -102,7 +156,7 @@ internal class AssetDownload(val id: String, val source: String, val assets: Ser
         require(remaining > 0 && fields[2].toInt() == offset && size in 1..Rules.MAX_FILE)
         if (offset == 0) {
             name = fields[0]
-            require(Rules.valid(name) && assets.bytes + size <= Rules.MAX_TOTAL)
+            require(Rules.valid(name) && size <= Rules.limit(name) && assets.bytes + size <= Rules.MAX_TOTAL)
             buffer = ByteArray(size)
         }
         require(fields[0] == name && size == buffer.size)

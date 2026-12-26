@@ -1,10 +1,62 @@
 # Шейдеры из Lua
 
-Внутри `registerWorldRenderer` вызовите `ctx.renderShader(target, source, option, condition)`.
+Внутри `registerWorldRenderer` вызовите `ctx.renderShader(target, {source = ...})`.
+У неба и экипировки поле `source` принимает изображение, GIF, исходный GLSL,
+путь к шейдеру или таблицу стадий. Для смены эффекта достаточно заменить значение.
+
+```lua
+local player = require("player")
+local sky = {
+    source = "shaders/night.fsh", -- или "shaders/night.gif", или {frag = fragment}
+    layout = "repeat",
+    condition = player.isSneaking
+}
+registerWorldRenderer(function(ctx)
+    assert(ctx.renderShader("sky", sky))
+end)
+```
+
+### Несколько изображений
+
+[sky_faces.lua](sky_faces.lua) принимает в `source` шесть путей с ключами
+`left`, `front`, `right`, `back`, `up`, `down`. Развёртка креста создаётся
+автоматически. Итоговое разрешение каждой грани составляет 256×256.
+
+[sky_layers.lua](sky_layers.lua) смешивает GIF и PNG в одном фрагментном шейдере.
+Положите папку [shaders](shaders) в каталог игры и запустите один из примеров.
+В `textures` укажите до восьми пар «имя семплера → путь». В GLSL объявите
+соответствующие `uniform sampler2D`. Имена чувствительны к регистру.
+`InSampler` и `DepthSampler` зарезервированы. Дополнительные текстуры работают
+в графических проходах мира, масок, экипировки и неба. При передаче с сервера
+перечислите все файлы в четвёртом аргументе `server.requestClientScript`
+и обращайтесь к ним только по имени.
+
+Для контуров положите функцию выбора цвета в `select`. Для блоков укажите
+`blocks`, `radius`, `separate` рядом с `source`. Поле `condition` необязательно.
+Старый вызов `ctx.renderShader(target, source, option, condition)` тоже поддерживается.
 Вызов действует один кадр и возвращает `true` или `false, сообщение`. Для каждой цели
 используется последняя назначенная программа. Пути считаются от каталога игры.
 Ошибки компиляции GLSL выводятся в консоль и `latest.log` вместе с названием цели, исходным
 текстом шейдера и исключением; одна и та же невалидная версия не дублирует запись каждый кадр.
+
+Для `world`, `screen` и `post` условие вызывается без аргументов каждый кадр.
+При `false` или `nil` вызов пропускает эффект и возвращает успех.
+Допустим и короткий вызов `ctx.renderShader("world", fragment, player.isSneaking)`.
+
+```lua
+local player = require("player")
+registerWorldRenderer(function(ctx)
+    assert(ctx.renderShader("world", "twilight.fsh", nil, function()
+        return player.isSneaking()
+    end))
+end)
+```
+
+Для локального запуска положите [twilight.fsh](../server/server-modules/twilight.fsh)
+в каталог игры. [Серверный пример](../server/client_shaders.lua) отправляет этот
+шейдер и [aurora.gif](../server/server-modules/aurora.gif) после согласия игрока.
+На сервере положите оба ресурса в `config/neoscripts/server-modules/`, а скрипт
+в `<world>/neoscripts/scripts/`. Выполните `/slua load client_shaders` до входа игрока.
 
 Последний аргумент `condition` — необязательная Lua-функция. Она должна вернуть `true`,
 чтобы применить шейдер. Для индивидуальной цели `LuaEntity` функция получает эту сущность.
@@ -52,8 +104,8 @@ ctx.renderShader("mobs", "shaders/mobs.png", "auto", onlyDamaged)
 | `world` | `screen`, `post` |
 | `players`, `player_armor`, `horse_armor`, `third_person_held` | соответственно `player`, `armor`, `horse`, `third_held` |
 
-Для мира и контуров второй аргумент может быть таблицей. Каждое поле принимает исходный
-код GLSL или путь. Цели изображений по-прежнему принимают путь к текстуре.
+Для мира, контуров, экипировки и неба второй аргумент может быть таблицей.
+Каждое поле принимает исходный код GLSL или путь.
 
 ```lua
 ctx.renderShader("block", {vert = "shaders/ore.vsh", frag = "shaders/ore.fsh"},
@@ -196,3 +248,24 @@ JPEG, GIF и других форматов Java ImageIO. GIF воспроизв�
 
 Текстура использует UV модели. Дополнительные слои и предметы с отдельным
 специальным рендерером могут сохранять исходные текстуры.
+
+[armor_stars.lua](armor_stars.lua) рисует процедурные мерцающие звёзды фрагментным GLSL
+шейдером поверх текстуры алмазной брони игрока. Чтобы покрыть любую надетую броню,
+уберите поле `condition = diamondArmor` из вызова `ctx.renderShader`.
+
+Для `player_armor`, `horse_armor`, `saddle` и `sky` можно передать строку с
+`#version`, путь к файлу .frag, .fsh или .glsl, таблицу `{frag = fragment}`
+или изображение. Для программ нужен фрагментный этап. В `InSampler` приходит
+исходная текстура слоя экипировки или текстура неба Энда. Используйте `base.a`
+для сохранения прозрачности. Результат для экипировки имеет размер 512×256.
+[sky_stars.lua](sky_stars.lua) рисует небо в развёртке `cross` 1024×768.
+В режимах `auto` и `repeat` шейдер создаёт одну грань 512×512 для всех сторон.
+
+[replace_textures.lua](replace_textures.lua) заменяет ресурсы через
+`require("textures").replace(kind, name, path)`. Вызовите один раз при запуске.
+Имя указывается относительно `textures/block`, `textures/item` или `textures/entity`
+без расширения. Замена действует на все модели, использующие этот ресурс.
+Для блоков и предметов доступны GIF, PNG и JPEG. Кадры приводятся к квадрату
+со стороной от 16 до 512 пикселей. Для анимированных мобов используйте
+`ctx.renderShader("mobs", "shaders/mobs.gif")`. Остановка скрипта или
+`textures.clear()` удаляет замены и вызывает перезагрузку ресурсов.

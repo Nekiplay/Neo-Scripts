@@ -29,6 +29,6 @@ void main() {
 ]]
 
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("hand_item_outline", fragment)
+    local ok, err = ctx.renderShader("hand_item_outline", {source = fragment})
     if not ok then error(err) end
 end)

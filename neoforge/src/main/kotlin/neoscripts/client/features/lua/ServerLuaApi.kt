@@ -126,6 +126,23 @@ internal class ServerLuaApi(private val owner: LuaClientScript) {
             val result = expose(target.get(key))
             if (!result.isfunction()) return result
             return when {
+                name == "renderShader" -> object : VarArgFunction() {
+                    override fun invoke(args: Varargs): Varargs {
+                        val sourceIndex = if (args.arg1() === this@GameObject) 2 else 1
+                        val inputs = Array(args.narg()) { callback(args.arg(it + 1)) }
+                        val request = inputs.getOrNull(sourceIndex)
+                        if (request != null && request.istable() && !request.rawget("source").isnil()) {
+                            // Guard nested selectors just like positional callbacks, without mutating the script table.
+                            val copy = LuaTable()
+                            for (key in request.checktable().keys()) {
+                                val field = request.rawget(key)
+                                copy.rawset(key, if (key.tojstring() in shaderCallbacks) callback(field) else field)
+                            }
+                            inputs[sourceIndex] = copy
+                        }
+                        return result.invoke(varargsOf(inputs))
+                    }
+                }
                 http || name == "connect" || name == "loadImage" || name == "renderImage" ||
                     name == "createFontObject" -> restrictedCall(result, name, http)
                 else -> result
@@ -138,6 +155,7 @@ internal class ServerLuaApi(private val owner: LuaClientScript) {
     }
 
     private companion object {
+        val shaderCallbacks = setOf("condition", "select")
         val excluded = setOf(
             "class", "javaClass", "listen", "accept", "create_server", "getLocalAddress",
             "network", "sendCommand", "runAsync", "runSync", "runLater", "runRepeating"

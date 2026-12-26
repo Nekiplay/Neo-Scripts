@@ -40,7 +40,8 @@ void main() {
 }
 ]]
 
+selection.source = fragment
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("block_outline", fragment, selection)
+    local ok, err = ctx.renderShader("block_outline", selection)
     if not ok then error(err) end
 end)

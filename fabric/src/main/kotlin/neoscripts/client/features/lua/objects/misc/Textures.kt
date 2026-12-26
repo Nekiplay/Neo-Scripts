@@ -52,6 +52,12 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
     override fun get(key: LuaValue): LuaValue {
         return when (key.tojstring()) {
             "getFromItem", "getItemTexture", "item" -> GetFromItem()
+            "replace" -> object : org.luaj.vm2.lib.ThreeArgFunction() {
+                override fun call(kind: LuaValue, name: LuaValue, path: LuaValue): LuaValue {
+                    ReliefModels.replace(this@Textures, kind.checkjstring(), name.checkjstring(), path.checkjstring())
+                    return TRUE
+                }
+            }
             "relief" -> object : org.luaj.vm2.lib.ThreeArgFunction() {
                 override fun call(kind: LuaValue, name: LuaValue, height: LuaValue): LuaValue {
                     ReliefModels.install(this@Textures, kind.checkjstring(), name.checkjstring(), height.checkfunction())

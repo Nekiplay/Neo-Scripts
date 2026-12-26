@@ -3,6 +3,6 @@
 local texture = "shaders/third_person_items.png"
 
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("third_person_held", texture)
+    local ok, err = ctx.renderShader("third_person_held", {source = texture})
     if not ok then error(err) end
 end)

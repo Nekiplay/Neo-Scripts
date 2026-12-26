@@ -52,7 +52,37 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Supplier
 
 class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() {
+    private var requestAssets: com.nekiplay.neoscripts.client.features.lua.ServerAssets? = null
+    internal fun forRequest(assets: com.nekiplay.neoscripts.client.features.lua.ServerAssets) =
+        WorldRendererObject(context).also { it.requestAssets = assets }
+
     companion object {
+        private val graphicsTargets = setOf("sky", "player_armor", "horse_armor", "saddle", "world",
+            "block_outline", "held_outline", "hand_outline", "hand_item_outline", "outline", "mob_outline")
+        private val samplerName = Regex("[A-Za-z_][A-Za-z0-9_]*")
+        private val skyFaces = setOf("left", "front", "right", "back", "up", "down")
+        private val cubeFragment = LuaValue.valueOf("""#version 330
+uniform sampler2D left;
+uniform sampler2D front;
+uniform sampler2D right;
+uniform sampler2D back;
+uniform sampler2D up;
+uniform sampler2D down;
+in vec2 texCoord;
+out vec4 fragColor;
+void main() {
+    vec2 grid = texCoord * vec2(4.0, 3.0);
+    vec2 uv = fract(grid);
+    if (grid.y < 1.0) fragColor = texture(up, uv);
+    else if (grid.y >= 2.0) fragColor = texture(down, uv);
+    else if (grid.x < 1.0) fragColor = texture(left, uv);
+    else if (grid.x < 2.0) fragColor = texture(front, uv);
+    else if (grid.x < 3.0) fragColor = texture(right, uv);
+    else fragColor = texture(back, uv);
+}
+""")
+        private val globalShaderTargets = setOf("world", "sky", "hands", "items", "held", "third_person_held",
+            "ground", "map", "hand_outline", "hand_item_outline")
         private const val GLYPH_CACHE_MAX = 256
         private val reportedShaderErrors = ConcurrentHashMap.newKeySet<String>()
 
@@ -100,13 +130,36 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                     val entity = target.toEntity()
                     if (entity != null && entity !is net.minecraft.world.entity.LivingEntity)
                         return varargsOf(FALSE, valueOf("Expected a living entity or target group"))
-                    val condition = args.arg(first + 3)
                     return try {
-                        val source = args.arg(first + 1)
-                        when (val stage = if (entity == null) shaderTarget(target.checkjstring()) else null) {
-                            "world", "hand_outline", "hand_item_outline" -> LuaPostEffects.use(stage, source)
+                        val stage = if (entity == null) shaderTarget(target.checkjstring()) else null
+                        val second = args.arg(first + 1)
+                        // A bare stage table stays valid. Only an explicit source field starts a request.
+                        val request = if (second.istable() && !second.rawget("source").isnil()) second else null
+                        require(request == null || args.narg() == first + 1) {
+                            "Put all renderShader options in the source table"
+                        }
+                        val input = request?.rawget("source") ?: second
+                        val option = args.arg(first + 2)
+                        val selector = request?.rawget("select") ?: option
+                        val global = stage in globalShaderTargets
+                        val shortCondition = global && option.isfunction() && args.arg(first + 3).isnil()
+                        val condition = request?.rawget("condition") ?: if (shortCondition) option else args.arg(first + 3)
+                        require(condition.isnil() || condition.isfunction()) { "Expected a shader condition function" }
+                        if (global && condition.isfunction() && !condition.call().toboolean()) return TRUE
+                        fun layout() = if (shortCondition) "auto" else (request?.rawget("layout") ?: option).optjstring("auto")
+                        val cube = stage == "sky" && input.istable() && skyFaces.any { !input.rawget(it).isnil() }
+                        val textures = request?.rawget("textures") ?: NIL
+                        require(!cube || (textures.isnil() && layout() != "repeat")) {
+                            "Six sky faces use the cross layout and supply their own textures"
+                        }
+                        val images = if (cube) shaderImages(input) else shaderImages(textures)
+                        if (cube) require(images.keys == skyFaces) { "Expected sky faces: left, front, right, back, up, down" }
+                        if (images.isNotEmpty()) require(stage in graphicsTargets) { "This target accepts a single image only" }
+                        val source = if (cube) cubeFragment else requestAssets?.shaderSource(input) ?: input
+                        when (stage) {
+                            "world", "hand_outline", "hand_item_outline" -> LuaPostEffects.use(stage, source, images)
                             "block_outline" -> {
-                                val options = args.checktable(first + 2)
+                                val options = (request ?: option).checktable()
                                 val ids = options.get("blocks").checktable()
                                 val blocks = (1..ids.length()).map { i ->
                                     val id = Identifier.parse(ids.get(i).checkjstring())
@@ -120,12 +173,12 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                                 val separate = options.get("separate").optboolean(false)
                                 require(condition.isnil() || condition.isfunction()) { "Expected a block condition" }
                                 val camera = (context as PrimitiveCollectorImpl).worldState().cameraRenderState
-                                LuaPostEffects.selectBlocks(source, camera, blocks, radius, separate) { state, pos ->
+                                LuaPostEffects.selectBlocks(source, images, camera, blocks, radius, separate) { state, pos ->
                                     condition.isnil() || condition.call(LuaBlockState(state), LuaBlockPos(pos)).toboolean()
                                 }
                             }
                             "held_outline" -> {
-                                val select = args.checkfunction(first + 2)
+                                val select = selector.checkfunction()
                                 val hands = mc.gameRenderer.itemInHandRenderer as VisibleHandsMixin
                                 fun mask(stack: ItemStack, slot: String): Int {
                                     if (stack.isEmpty) return 0
@@ -137,12 +190,12 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                                 val main = mask(hands.`neo$mainHand`(), "main")
                                 val off = mask(hands.`neo$offHand`(), "off")
                                 if (main != 0 || off != 0) {
-                                    LuaPostEffects.use(stage, source)
+                                    LuaPostEffects.use(stage, source, images)
                                     LuaPostEffects.selectHands(main, off)
                                 }
                             }
                             "outline", "mob_outline" -> {
-                                val select = args.checkfunction(first + 2)
+                                val select = selector.checkfunction()
                                 val states = (context as PrimitiveCollectorImpl).worldState().entityRenderStates
                                 val selected = states.mapNotNull { state ->
                                     val targetValue: LuaValue = if (stage == "mob_outline") {
@@ -159,14 +212,15 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                                     state to mask
                                 }
                                 if (selected.isNotEmpty()) {
-                                    LuaPostEffects.use("outline", source)
+                                    LuaPostEffects.use("outline", source, images)
                                     selected.forEach { (state, color) -> state.outlineColor = color }
                                 }
                             }
+                            "sky" -> WorldShaders.bindSurface(stage, source, if (cube) "cross" else layout(), null, images)
                             "player_armor", "horse_armor", "saddle" -> {
                                 require(condition.isnil() || condition.isfunction()) { "Expected an equipment condition" }
                                 val selected = if (condition.isnil()) null else selectEquipment(stage, condition)
-                                WorldShaders.bindEquipment(stage, source.checkjstring(), args.optjstring(first + 2, "auto"), selected)
+                                WorldShaders.bindSurface(stage, source, layout(), selected, images)
                             }
                             "players", "mobs" -> {
                                 if (condition.isfunction()) {
@@ -178,17 +232,17 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                                         val targetEntity = mc.level?.getEntity(shaderTarget.`neo$entityId`())
                                             ?: return@forEach
                                         if (condition.call(LuaEntity(targetEntity)).toboolean())
-                                            WorldShaders.bind(targetEntity.getId(), source.checkjstring(), args.optjstring(first + 2, "auto"))
+                                            WorldShaders.bind(targetEntity.getId(), source.checkjstring(), layout())
                                     }
                                 } else {
-                                    WorldShaders.bind(stage, source.checkjstring(), args.optjstring(first + 2, "auto"))
+                                    WorldShaders.bind(stage, source.checkjstring(), layout())
                                 }
                             }
                             else -> {
                                 if (entity != null && condition.isfunction() &&
                                     !condition.call(LuaEntity(entity)).toboolean())
                                     WorldShaders.unbind(entity.id)
-                                else WorldShaders.bind(entity?.id ?: stage, source.checkjstring(), args.optjstring(first + 2, "auto"))
+                                else WorldShaders.bind(entity?.id ?: stage, source.checkjstring(), layout())
                             }
                         }
                         TRUE
@@ -247,6 +301,20 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
             }
         }
         return selected
+    }
+
+    private fun shaderImages(value: LuaValue): Map<String, String> {
+        if (value.isnil()) return emptyMap()
+        val table = value.checktable()
+        val keys = table.keys()
+        require(keys.size <= 8) { "Expected at most 8 named textures" }
+        return keys.associate { key ->
+            val name = key.checkjstring()
+            require(samplerName.matches(name) && !name.startsWith("gl_") &&
+                name != "InSampler" && name != "DepthSampler") { "Invalid or reserved sampler: $name" }
+            val path = table.rawget(key).checkjstring()
+            name to (requestAssets?.shaderImage(path) ?: path)
+        }
     }
 
     private fun shaderTarget(name: String): String = when (val key = name.lowercase()) {

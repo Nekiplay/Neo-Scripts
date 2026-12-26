@@ -16,6 +16,6 @@ void main() {
 }
 
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("screen", stages)
+    local ok, err = ctx.renderShader("screen", {source = stages})
     if not ok then error(err) end
 end)

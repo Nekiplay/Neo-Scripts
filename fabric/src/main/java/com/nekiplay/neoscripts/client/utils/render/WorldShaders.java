@@ -6,6 +6,11 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.GpuTexture;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import org.luaj.vm2.LuaValue;
 import java.io.*;
 import java.util.*;
 
@@ -20,15 +25,79 @@ public final class WorldShaders {
 
     private static final Map<String, Set<ItemStack>> equipmentFilters = new HashMap<>();
 
-    public static void bindEquipment(String target, String path, String layout, Set<ItemStack> selected) throws IOException {
-        bind(target, path, layout);
+    private record SurfaceKey(String target, Identifier original, boolean cross) {}
+    private static final Map<SurfaceKey, Surface> surfaces = new HashMap<>();
+
+    private static final class Surface extends AbstractTexture {
+        final Identifier id = Identifier.fromNamespaceAndPath("neoscripts", "surface/" + serial++);
+        long used = -1;
+        Surface(int width, int height) {
+            var device = RenderSystem.getDevice();
+            texture = device.createTexture(id::toString, GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
+                    GpuFormat.RGBA8_UNORM, width, height, 1, 1);
+            textureView = device.createTextureView(texture);
+        }
+    }
+
+    static boolean isSurface(String target) {
+        return switch (target) {
+            case "player_armor", "horse_armor", "saddle", "sky" -> true;
+            default -> false;
+        };
+    }
+
+    private static Identifier surface(String target, Identifier original) {
+        boolean sky = target.equals("sky");
+        var key = new SurfaceKey(target, original, sky && cross);
+        var manager = Minecraft.getInstance().getTextureManager();
+        var output = surfaces.get(key);
+        if (output == null) {
+            output = new Surface(sky ? (cross ? 1024 : 512) : 512, sky ? (cross ? 768 : 512) : 256);
+            manager.register(output.id, output);
+            surfaces.put(key, output);
+        }
+        if (output.used != frame) {
+            LuaPostEffects.drawSurface(target, manager.getTexture(original), output);
+            output.used = frame;
+        }
+        return output.id;
+    }
+
+    static void releaseSurfaces() {
+        for (var output : surfaces.values()) Minecraft.getInstance().getTextureManager().release(output.id);
+        surfaces.clear();
+    }
+
+    public static void bindSurface(String target, LuaValue source, String layout, Set<ItemStack> selected, Map<String, String> images) throws IOException {
+        if (!layout.equals("auto") && !layout.equals("repeat") && !layout.equals("cross"))
+            throw new IOException("Expected auto, repeat or cross");
+        String text = source.istable() ? "" : source.checkjstring();
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (source.istable() || text.stripLeading().startsWith("#version") || text.contains("\n")
+                || lower.endsWith(".frag") || lower.endsWith(".fsh") || lower.endsWith(".glsl")) {
+            LuaPostEffects.use(target, source, images);
+            bindings.remove(target);
+            if (target.equals("sky")) {
+                cross = layout.equals("cross");
+                // Sky requests draw immediately, so a later request in this frame must refresh the output.
+                var original = Identifier.withDefaultNamespace("textures/environment/end_sky.png");
+                var existing = surfaces.get(new SurfaceKey(target, original, cross));
+                if (existing != null) existing.used = -1;
+                bindings.put(target, surface(target, original));
+            }
+        } else {
+            if (!images.isEmpty()) throw new IOException("Named textures require a GLSL source");
+            bind(target, text, layout);
+            LuaPostEffects.resetSurface(target);
+        }
         if (selected == null) equipmentFilters.remove(target);
         else equipmentFilters.put(target, selected);
     }
 
-    public static Identifier equipmentImage(String target, ItemStack stack) {
+    public static Identifier equipmentImage(String target, ItemStack stack, Identifier original) {
         var selected = equipmentFilters.get(target);
-        return selected == null || selected.contains(stack) ? get(target) : null;
+        if (selected != null && !selected.contains(stack)) return null;
+        return LuaPostEffects.hasSurface(target) ? surface(target, original) : get(target);
     }
 
     private static long frame;
@@ -73,6 +142,11 @@ public final class WorldShaders {
         frame++;
         bindings.clear();
         equipmentFilters.clear();
+        surfaces.values().removeIf(output -> {
+            if (frame - output.used <= 3) return false;
+            Minecraft.getInstance().getTextureManager().release(output.id);
+            return true;
+        });
         cache.values().removeIf(asset -> {
             if (frame - asset.used <= 3) return false;
             Minecraft.getInstance().getTextureManager().release(asset.id);
@@ -120,11 +194,11 @@ public final class WorldShaders {
         return cross;
     }
 
-    public static void bind(Object target, String path, String layout) throws IOException {
-        if (!(target instanceof Integer) && !GROUPS.contains(target))
-            throw new IOException("Unknown shader target " + target);
-        if (!layout.equals("auto") && !layout.equals("repeat") && !layout.equals("cross"))
-            throw new IOException("Expected auto, repeat or cross");
+    static AbstractTexture samplerImage(String path) throws IOException {
+        return loadImage(path).texture;
+    }
+
+    private static Asset loadImage(String path) throws IOException {
         File file = new File(path).getAbsoluteFile();
         Asset asset = cache.get(file);
         if (asset == null) {
@@ -132,6 +206,15 @@ public final class WorldShaders {
             cache.put(file, asset);
         }
         asset.update();
+        return asset;
+    }
+
+    public static void bind(Object target, String path, String layout) throws IOException {
+        if (!(target instanceof Integer) && !GROUPS.contains(target))
+            throw new IOException("Unknown shader target " + target);
+        if (!layout.equals("auto") && !layout.equals("repeat") && !layout.equals("cross"))
+            throw new IOException("Expected auto, repeat or cross");
+        Asset asset = loadImage(path);
         if ("sky".equals(target)) {
             boolean matches = asset.image.width() * 3 == asset.image.height() * 4;
             if (layout.equals("cross") && !matches) throw new IOException("Expected a 4:3 skybox");

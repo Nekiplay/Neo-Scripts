@@ -105,7 +105,8 @@ if mode ~= "vertex" and mode ~= "geometry" and mode ~= "tessellation" then
     error("Unknown mode: " .. tostring(mode))
 end
 
+selection.source = stages
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("block", stages, selection)
+    local ok, err = ctx.renderShader("block", selection)
     if not ok then error(err) end
 end)

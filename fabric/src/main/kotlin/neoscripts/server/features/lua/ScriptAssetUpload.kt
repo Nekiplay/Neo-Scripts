@@ -13,13 +13,13 @@ internal class ScriptAssetUpload(list: LuaValue, private val config: java.nio.fi
         if (table.length() !in 0..Files.MAX_FILES) throw LuaError("Too many client assets")
         List(table.length()) { table.get(it + 1).checkjstring() }.also { files ->
             if (files.any { !Files.valid(it) } || files.distinctBy { it.lowercase() }.size != files.size)
-                throw LuaError("Expected distinct PNG, JPEG, TTF or OTF filenames")
+                throw LuaError("Expected distinct image, shader or font filenames")
         }
     }
     val count get() = names.size
     private var index = 0
     private var offset = 0
-    private var total = 0
+    private var total = 0L
     private var current: ByteArray? = null
     val complete get() = index == count
 

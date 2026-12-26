@@ -26,6 +26,6 @@ local function isDiamondInMainHand(stack, hand)
 end
 
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("held_outline", fragment, color, isDiamondInMainHand)
+    local ok, err = ctx.renderShader("held_outline", {source = fragment, select = color, condition = isDiamondInMainHand})
     if not ok then error(err) end
 end)

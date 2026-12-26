@@ -23,7 +23,7 @@ local failed = {}
 registerWorldRenderer(function(ctx)
     for target, path in pairs(bindings) do
         if not failed[target] then
-            local ok, reason = ctx.renderShader(target, path, "auto")
+            local ok, reason = ctx.renderShader(target, {source = path})
             if not ok then
                 print(target .. " shader failed for " .. path .. " (" .. reason .. ")")
                 failed[target] = true
@@ -31,5 +31,5 @@ registerWorldRenderer(function(ctx)
         end
     end
     -- With a living entity from your script you can also call
-    -- ctx.renderShader(entity, "shaders/special.gif")
+    -- ctx.renderShader(entity, {source = "shaders/special.gif"})
 end)

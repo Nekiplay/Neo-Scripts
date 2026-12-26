@@ -44,6 +44,6 @@ registerWorldRenderer(function(ctx)
         return mob.health < mob.max_health * 0.75
     end
 
-    local ok, err = ctx.renderShader("mob_outline", fragment, healthColor, isDamaged)
+    local ok, err = ctx.renderShader("mob_outline", {source = fragment, select = healthColor, condition = isDamaged})
     if not ok then error(err) end
 end)

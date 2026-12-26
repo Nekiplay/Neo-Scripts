@@ -4,10 +4,10 @@ import org.luaj.vm2.LuaValue;
 import java.io.IOException;
 import java.util.*;
 
-record LuaShaderStages(String target, Map<String, String> stages) {
-    static LuaShaderStages read(String target, LuaValue value) throws IOException {
+record LuaShaderStages(String target, Map<String, String> stages, List<String> samplers) {
+    static LuaShaderStages read(String target, LuaValue value, List<String> samplers) throws IOException {
         if (!value.istable())
-            return new LuaShaderStages(target, Map.of("fragment", LuaPostEffects.source(value.checkjstring())));
+            return new LuaShaderStages(target, Map.of("fragment", LuaPostEffects.source(value.checkjstring())), samplers);
         var result = new LinkedHashMap<String, String>();
         for (LuaValue field : value.checktable().keys()) {
             String name = switch (field.checkjstring()) {
@@ -29,7 +29,7 @@ record LuaShaderStages(String target, Map<String, String> stages) {
             if (result.containsKey("tess_control") != result.containsKey("tess_evaluation"))
                 throw new IOException("Supply both tess_control and tess_evaluation");
         }
-        return new LuaShaderStages(target, Map.copyOf(result));
+        return new LuaShaderStages(target, Map.copyOf(result), samplers);
     }
 
     boolean tessellation() { return stages.containsKey("tess_control"); }

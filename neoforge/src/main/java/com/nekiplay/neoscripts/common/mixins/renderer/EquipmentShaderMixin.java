@@ -33,11 +33,11 @@ abstract class EquipmentShaderMixin {
         Identifier image = null;
         if (state instanceof AvatarRenderState && (layer == LayerType.HUMANOID
                 || layer == LayerType.HUMANOID_LEGGINGS || layer == LayerType.HUMANOID_BABY)) {
-            image = WorldShaders.equipmentImage("player_armor", stack);
+            image = WorldShaders.equipmentImage("player_armor", stack, original);
         } else if (layer == LayerType.HORSE_BODY) {
-            image = WorldShaders.equipmentImage("horse_armor", stack);
+            image = WorldShaders.equipmentImage("horse_armor", stack, original);
         } else if (layer.getSerializedName().endsWith("_saddle")) {
-            image = WorldShaders.equipmentImage("saddle", stack);
+            image = WorldShaders.equipmentImage("saddle", stack, original);
         }
         return RenderTypes.armorCutoutNoCull(image == null ? original : image);
     }

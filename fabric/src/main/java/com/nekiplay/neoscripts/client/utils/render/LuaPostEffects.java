@@ -13,6 +13,8 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import com.mojang.blaze3d.pipeline.*;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.systems.RenderPass;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -47,6 +49,9 @@ public final class LuaPostEffects {
     private static final Map<Path, FileSource> files = new HashMap<>();
     private static final Map<LuaShaderStages, Program> programs = new HashMap<>();
     private static final Map<LuaShaderStages, String> failedPrograms = new HashMap<>();
+    private static final Map<String, Program> surfaces = new HashMap<>();
+    // Texture paths can change per frame without recompiling the sampler layout.
+    private static final Map<Program, Map<String, AbstractTexture>> imagesByProgram = new IdentityHashMap<>();
     private static Program blockProgram;
     private static BlockMask blockMask;
     private static Program world;
@@ -68,6 +73,8 @@ public final class LuaPostEffects {
     private static boolean missingGeometry;
 
     public static void beginFrame() {
+        surfaces.clear();
+        imagesByProgram.clear();
         blockProgram = null;
         blockMask = null;
         world = null;
@@ -106,6 +113,7 @@ public final class LuaPostEffects {
         var id = Identifier.fromNamespaceAndPath("neoscripts", "post/lua_" + serial++);
         var layout = BindGroupLayout.builder().withSampler("InSampler");
         if (depth) layout.withSampler("DepthSampler");
+        for (String sampler : key.samplers()) layout.withSampler(sampler);
         var builder = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
                 .withLocation(id).withFragmentShader(id).withBindGroupLayout(layout.build());
         if (stages.containsKey("vertex")) builder.withVertexShader(id);
@@ -113,10 +121,22 @@ public final class LuaPostEffects {
         return new Program(builder.build(), depth, new LuaNativeStages(key), null);
     }
 
-    public static void use(String stage, LuaValue input) throws IOException {
-        var key = LuaShaderStages.read(stage, input);
+    private static void bindImages(RenderPass pass, Program program) {
+        var images = imagesByProgram.get(program);
+        if (images == null) return;
+        images.forEach((name, texture) -> pass.bindTexture(name, texture.getTextureView(), texture.getSampler()));
+    }
+
+    public static void use(String stage, LuaValue input, Map<String, String> images) throws IOException {
+        var key = LuaShaderStages.read(stage, input, images.keySet().stream().sorted().toList());
+        if (!images.isEmpty() && key.stages().containsKey("compute"))
+            throw new IOException("Named textures require a graphics pass");
+        if (WorldShaders.isSurface(stage) && key.stages().containsKey("compute"))
+            throw new IOException("Surface shaders require a fragment stage");
         String previousFailure = failedPrograms.get(key);
         if (previousFailure != null) throw new IOException(previousFailure);
+        Map<String, AbstractTexture> loaded = new LinkedHashMap<>();
+        for (String name : key.samplers()) loaded.put(name, WorldShaders.samplerImage(images.get(name)));
         Program program = null;
         try {
             program = programs.computeIfAbsent(key, LuaPostEffects::create);
@@ -143,12 +163,30 @@ public final class LuaPostEffects {
             com.mojang.logging.LogUtils.getLogger().error("{} Shader stages: {}", message, key.stages(), e);
             throw new IOException(message, e);
         }
+        if (!loaded.isEmpty()) imagesByProgram.put(program, loaded);
         if (stage.equals("world")) world = program;
         else if (stage.equals("block_outline")) blockProgram = program;
         else if (stage.equals("hand_item_outline")) combined = program;
         else if (stage.equals("hand_outline")) armOutline = program;
         else if (stage.equals("held_outline")) held = program;
+        else if (WorldShaders.isSurface(stage)) surfaces.put(stage, program);
         else outline = program;
+    }
+
+    static void resetSurface(String stage) { surfaces.remove(stage); }
+    static boolean hasSurface(String stage) { return surfaces.containsKey(stage); }
+
+    static void drawSurface(String stage, net.minecraft.client.renderer.texture.AbstractTexture input,
+                            net.minecraft.client.renderer.texture.AbstractTexture output) {
+        var program = surfaces.get(stage);
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
+        try (var pass = encoder.createRenderPass(() -> "Lua " + stage, output.getTextureView(), Optional.of(new Vector4f(0f)))) {
+            pass.setPipeline(program.pipeline);
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.bindTexture("InSampler", input.getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            bindImages(pass, program);
+            program.extra.draw(() -> pass.draw(3, 1, 0, 0));
+        }
     }
 
     public static void selectHands(int main, int off) {
@@ -342,10 +380,10 @@ public final class LuaPostEffects {
         }
     }
 
-    public static void selectBlocks(LuaValue source, CameraRenderState camera, Set<Block> blocks,
+    public static void selectBlocks(LuaValue source, Map<String, String> images, CameraRenderState camera, Set<Block> blocks,
                                     int radius, boolean separate, BiPredicate<BlockState, BlockPos> condition) throws IOException {
         var selection = new BlockMask(camera, blocks, radius, separate, condition);
-        use("block_outline", source);
+        use("block_outline", source, images);
         blockMask = selection;
     }
 
@@ -382,6 +420,7 @@ public final class LuaPostEffects {
             RenderSystem.bindDefaultUniforms(pass);
             pass.bindTexture("InSampler", target.getColorTextureView(), sampler);
             if (program.depth) pass.bindTexture("DepthSampler", target.getDepthTextureView(), sampler);
+            bindImages(pass, program);
             program.extra.draw(() -> pass.draw(3, 1, 0, 0));
         }
         // The hand pass composites scratch directly. Preserve its input mask for the whole frame.
@@ -396,6 +435,7 @@ public final class LuaPostEffects {
         if (silhouetteMask != null) silhouetteMask.destroyBuffers();
         silhouetteMask = null;
         programs.values().forEach(Program::close);
+        WorldShaders.releaseSurfaces();
         programs.clear();
         files.clear();
         failedPrograms.clear();

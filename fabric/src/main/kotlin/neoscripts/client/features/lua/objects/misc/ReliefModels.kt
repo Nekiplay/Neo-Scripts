@@ -19,6 +19,7 @@ import java.util.Optional
 internal object ReliefModels {
     private val info = PackLocationInfo("neoscripts_relief", Component.literal("NeoScripts Relief"), PackSource.BUILT_IN, Optional.empty())
     private val models = linkedMapOf<Textures, MutableMap<Identifier, String>>()
+    private val replacements = linkedMapOf<Textures, MutableMap<Identifier, ByteArray>>()
     private var queued = false
 
     fun createPack(): Pack {
@@ -28,6 +29,7 @@ internal object ReliefModels {
                 synchronized(this@ReliefModels) {
                     val files = mutableMapOf<Identifier, ByteArray>()
                     for (group in models.values) for ((key, json) in group) files[key] = json.toByteArray()
+                    for (group in replacements.values) files.putAll(group)
                     Snapshot(files)
                 }
         }
@@ -52,7 +54,56 @@ internal object ReliefModels {
     }
 
     @Synchronized fun remove(owner: Textures) {
-        if (models.remove(owner) != null) reload()
+        val removed = replacements.remove(owner)
+        if (models.remove(owner) != null || removed != null) reload()
+    }
+
+    // Atlas sprites must be square. Minecraft animates successive rows using .mcmeta tick durations.
+    fun replace(owner: Textures, kind: String, name: String, path: String) {
+        require(kind in setOf("block", "item", "entity")) { "Expected block, item or entity" }
+        val id = Identifier.parse(name)
+        val file = Identifier.fromNamespaceAndPath(id.namespace, "textures/$kind/${id.path}.png")
+        val meta = Identifier.fromNamespaceAndPath(id.namespace, file.path + ".mcmeta")
+        val image = com.nekiplay.neoscripts.client.utils.render.ShaderImage.read(java.io.File(path))
+        val frames = image.frames()
+        val atlas = kind != "entity"
+        require(atlas || frames.size == 1) { "Use renderShader for animated entity textures" }
+        val width = if (atlas) minOf(512, Integer.highestOneBit(maxOf(16, image.width(), image.height()))) else image.width()
+        val height = if (atlas) width else image.height()
+        require(height.toLong() * frames.size <= 16384 && width.toLong() * height * frames.size <= 67108864) {
+            "Texture strip too large. Reduce frame count or resolution."
+        }
+        val strip = java.awt.image.BufferedImage(width, height * frames.size, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val frame = java.awt.image.BufferedImage(image.width(), image.height(), java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val graphics = strip.createGraphics()
+        try {
+            for ((i, pixels) in frames.withIndex()) {
+                frame.setRGB(0, 0, image.width(), image.height(), pixels, 0, image.width())
+                graphics.drawImage(frame, 0, i * height, width, height, null)
+            }
+        } finally {
+            graphics.dispose()
+        }
+        val png = java.io.ByteArrayOutputStream().use {
+            javax.imageio.ImageIO.write(strip, "png", it)
+            it.toByteArray()
+        }
+        val animation = if (frames.size == 1) "{}" else {
+            val times = image.ends()
+            val entries = frames.indices.joinToString { i ->
+                val ticks = maxOf(1L, (times[i] - (times.getOrNull(i - 1) ?: 0L) + 25) / 50)
+                """{"index":$i,"time":$ticks}"""
+            }
+            """{"animation":{"frames":[$entries]}}"""
+        }
+        synchronized(this) {
+            val group = replacements.getOrPut(owner) { mutableMapOf() }
+            val metadata = animation.toByteArray()
+            if (png.contentEquals(group[file]) && metadata.contentEquals(group[meta])) return
+            group[file] = png
+            group[meta] = metadata
+            reload()
+        }
     }
 
     private fun reload() {

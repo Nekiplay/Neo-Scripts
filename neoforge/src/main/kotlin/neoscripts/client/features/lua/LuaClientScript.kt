@@ -1510,10 +1510,11 @@ class LuaClientScript(
     fun onRenderTick(context: WorldRendererObject) {
         val callbacks = renderWorldCallbacksArr
         if (callbacks.isEmpty()) return
+        val renderContext = if (fromServer) context.forRequest(serverAssets ?: return) else context
 
         for (callback in callbacks) {
             try {
-                callback.call(context)
+                callback.call(renderContext)
             } catch (e: Exception) {
                 ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in world render callback in ${scriptName}: ${e.message}")
             }

@@ -18,6 +18,6 @@ void main() {
 ]]
 
 registerWorldRenderer(function(ctx)
-    local ok, err = ctx.renderShader("world", fragment)
+    local ok, err = ctx.renderShader("world", {source = fragment})
     if not ok then error(err) end
 end)
