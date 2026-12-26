@@ -136,7 +136,8 @@ internal fun serverPlayerTool(p: ServerPlayer, name: String): LuaValue? {
             var remaining = amount
             for (slot in 0 until p.inventory.containerSize) {
                 if (remaining == 0) break
-                if (ItemStack.isSameItem(p.inventory.getItem(slot), target))
+                val candidate = p.inventory.getItem(slot)
+                if (ItemStack.isSameItem(candidate, target) && RuntimeItems.identifier(candidate) == RuntimeItems.identifier(target))
                     remaining -= p.inventory.removeItem(slot, remaining).count
             }
             LuaValue.valueOf(amount - remaining)

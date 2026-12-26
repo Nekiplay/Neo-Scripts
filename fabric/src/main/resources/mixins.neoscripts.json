@@ -3,6 +3,7 @@
   "compatibilityLevel": "JAVA_21",
   "package": "com.nekiplay.neoscripts.common.mixins",
   "mixins": [
+    "RuntimeItemArgumentMixin",
     "ClientChunkManagerMixin",
     "ClientPlayerInteractionManagerAccessor",
     "GameRendererMixin",

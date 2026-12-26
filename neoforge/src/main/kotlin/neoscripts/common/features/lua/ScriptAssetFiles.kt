@@ -17,6 +17,7 @@ internal object ScriptAssetFiles {
         !device.matches(name.substringBefore('.'))
 
     const val BATCH = "!neoscripts-batch-v1\n"
+    const val COMMON = "common:"
     const val MAX_ENTRIES = 32
     private val luaPart = Regex("[a-zA-Z0-9_-]{1,64}")
 
@@ -37,8 +38,8 @@ internal object ScriptAssetFiles {
     fun entries(source: String): List<String> {
         if (!source.startsWith(BATCH)) return emptyList()
         val names = source.removePrefix(BATCH).split('\n')
-        require(names.size in 1..MAX_ENTRIES && names.all(::isLua))
-        require(names.distinctBy { it.lowercase() }.size == names.size)
+        require(names.size in 1..MAX_ENTRIES && names.all { isLua(it.removePrefix(COMMON)) })
+        require(names.distinctBy { it.removePrefix(COMMON).lowercase() }.size == names.size)
         return names
     }
 

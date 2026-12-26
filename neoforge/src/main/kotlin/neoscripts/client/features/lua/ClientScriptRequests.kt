@@ -2,6 +2,9 @@ package com.nekiplay.neoscripts.client.features.lua
 
 import com.nekiplay.neoscripts.ClientMain.LUA_MANAGER
 import com.nekiplay.neoscripts.common.features.lua.ScriptAssetFiles
+import com.nekiplay.neoscripts.common.features.lua.RuntimeItems
+import com.nekiplay.neoscripts.common.features.lua.PackageModules
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.ReliefModels
 import com.nekiplay.neoscripts.common.network.NeoLuaC2SPayload
 import com.nekiplay.neoscripts.common.network.NeoPacketSenders
 import com.nekiplay.neoscripts.server.features.lua.ScriptRequests.CHANNEL
@@ -81,7 +84,8 @@ object ClientScriptRequests {
         if (policy == "allow") return reply(id, accept(id, source, count))
         val entries = ScriptAssetFiles.entries(source)
         val scripts = if (entries.size <= 1) "a Lua script" else "${entries.size} Lua scripts"
-        val resourceInfo = if (count > 0) " The request includes $count file(s), which may include Lua code." else ""
+        val resourceInfo = (if (count > 0) " The request includes $count file(s), which may include Lua code." else "") +
+            if (entries.any { it.startsWith(ScriptAssetFiles.COMMON) }) " It can add temporary items and models." else ""
         val shown = System.nanoTime()
         lateinit var screen: ConfirmScreen
         screen = ConfirmScreen({ yes ->
@@ -106,6 +110,7 @@ object ClientScriptRequests {
     }
 
     private var download: AssetDownload? = null
+    private var loadingModels = false
     private val sessionAssets = mutableListOf<ServerAssets>()
 
     private fun accept(id: String, source: String, count: Int): String {
@@ -117,13 +122,29 @@ object ClientScriptRequests {
         return "ready"
     }
 
-    private fun launch(id: String, source: String, assets: ServerAssets): String {
+    private fun launch(id: String, source: String, assets: ServerAssets,
+                       items: List<RuntimeItems.Definition> = emptyList()): String {
         val entries = ScriptAssetFiles.entries(source)
         val success = if (entries.isEmpty()) start(id, source, assets) else {
             // Validate the entire manifest before running the first entry.
-            entries.all { assets.lua(it) != null } && entries.withIndex().all { (index, file) ->
-                start("$id-$index", assets.lua(file) ?: return@all false, assets, file)
-            }
+            runCatching {
+                val (common, client) = entries.partition { it.startsWith(ScriptAssetFiles.COMMON) }
+                require(entries.all { assets.lua(it.removePrefix(ScriptAssetFiles.COMMON)) != null })
+                if (common.isNotEmpty()) {
+                    val manager = Minecraft.getInstance().modelManager
+                    for (item in items) {
+                        require(manager.getItemModel(item.model) !is net.minecraft.client.renderer.item.MissingItemModel) {
+                            "Missing runtime item model: ${item.model}"
+                        }
+                    }
+                    RuntimeItems.install(assets, items)
+                    com.mojang.logging.LogUtils.getLogger().info("Installed session items: {}", items.map { it.id })
+                }
+                client.withIndex().all { (index, file) ->
+                    start("$id-$index", checkNotNull(assets.lua(file)), assets, file)
+                }
+            }.onFailure { com.mojang.logging.LogUtils.getLogger().error("Failed to load server package", it) }
+                .getOrDefault(false)
         }
         if (success) {
             sessionAssets.add(assets)
@@ -131,13 +152,14 @@ object ClientScriptRequests {
         }
         // A failing entry script may already have started one or more helper files.
         unload(assets)
-        assets.close()
+        release(assets)
         return "error"
     }
 
     private fun receiveChunk(id: String, header: String, data: String) {
         val active = download ?: return
-        if (active.id != id || session !== Minecraft.getInstance().connection) return
+        val mc = Minecraft.getInstance()
+        if (loadingModels || active.id != id || session !== mc.connection) return
         val complete = try {
             active.receive(header, data)
         } catch (_: Exception) {
@@ -145,9 +167,34 @@ object ClientScriptRequests {
             active.assets.close()
             return reply(id, "error")
         }
-        if (complete) {
+        if (!complete) return
+        try {
+            val common = ScriptAssetFiles.entries(active.source).filter { it.startsWith(ScriptAssetFiles.COMMON) }
+            val items = RuntimeItems.evaluate(common.map { it.removePrefix(ScriptAssetFiles.COMMON) }, active.assets::lua)
+            if (ReliefModels.installSession(active.assets, items)) {
+                // Keep the request pending until the client can actually render the new stacks.
+                loadingModels = true
+                mc.reloadResourcePacks().whenComplete { _, failure ->
+                    mc.execute {
+                        if (download !== active || session !== mc.connection) return@execute
+                        loadingModels = false
+                        download = null
+                        if (failure != null) {
+                            release(active.assets)
+                            reply(id, "error")
+                        } else reply(id, launch(id, active.source, active.assets, items))
+                    }
+                }
+            } else {
+                download = null
+                reply(id, launch(id, active.source, active.assets, items))
+            }
+        } catch (e: Exception) {
+            com.mojang.logging.LogUtils.getLogger().error("Failed to prepare server items", e)
+            loadingModels = false
             download = null
-            reply(id, launch(id, active.source, active.assets))
+            release(active.assets)
+            reply(id, "error")
         }
     }
 
@@ -158,7 +205,7 @@ object ClientScriptRequests {
         val script = runCatching { LuaClientScript(key, manager, fromServer = true) }.getOrNull() ?: return false
         return try {
             script.serverAssets = assets
-            if (assets.hasLua()) ServerLuaModules(script.scriptGlobals, assets).install(file)
+            if (assets.hasLua()) PackageModules(script.scriptGlobals, assets::lua).install(file)
             script.runSource(source, if (file.isEmpty()) key else "@$file")
             script.imguiLib?.onGlfwInit()
             script.sessionLocked = true
@@ -168,6 +215,12 @@ object ClientScriptRequests {
             runCatching { script.cleanup() }
             false
         }
+    }
+
+    private fun release(assets: ServerAssets) {
+        RuntimeItems.clear(assets)
+        ReliefModels.removeSession(assets)
+        assets.close()
     }
 
     private fun unload(assets: ServerAssets?) {
@@ -205,15 +258,16 @@ object ClientScriptRequests {
         }
         download?.let {
             if (disconnected || System.nanoTime() - started >= 69_000_000_000L) {
+                loadingModels = false
                 download = null
-                it.assets.close()
+                release(it.assets)
                 if (!disconnected) reply(it.id, "timeout")
             }
         }
         if (disconnected) {
             session = null
             unload(null)
-            sessionAssets.forEach { it.close() }
+            sessionAssets.forEach(::release)
             sessionAssets.clear()
         }
     }

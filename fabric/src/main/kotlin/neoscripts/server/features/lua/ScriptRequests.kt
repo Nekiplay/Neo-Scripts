@@ -23,6 +23,7 @@ object ScriptRequests {
                 it.startsWith(com.nekiplay.neoscripts.common.features.lua.ScriptAssetFiles.BATCH))
                 throw LuaError("Expected Lua text up to 30000 UTF-8 bytes")
         }
+        upload.prepareCommon(owner)
         val header = if (upload.count == 0) name else "$name|${upload.count}"
         val payload = NeoLuaS2CPayload(CHANNEL, "$id\n$header\n$source")
         pending[id] = Request(owner, player, System.nanoTime(), payload, upload)
@@ -83,5 +84,6 @@ object ScriptRequests {
 
     fun clear(owner: LuaServerScript) {
         pending.values.removeIf { it.owner === owner }
+        com.nekiplay.neoscripts.common.features.lua.RuntimeItems.clear(owner)
     }
 }

@@ -1,6 +1,8 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.misc
 
 import com.mojang.blaze3d.platform.NativeImage
+import com.nekiplay.neoscripts.client.features.lua.ServerAssets
+import com.nekiplay.neoscripts.common.features.lua.RuntimeItems
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
@@ -21,6 +23,28 @@ internal object ReliefModels {
     private val models = linkedMapOf<Textures, MutableMap<Identifier, String>>()
     private val replacements = linkedMapOf<Textures, MutableMap<Identifier, ByteArray>>()
     private var queued = false
+    private val sessionModels = linkedMapOf<ServerAssets, Map<Identifier, ByteArray>>()
+
+    @Synchronized fun installSession(owner: ServerAssets, definitions: List<RuntimeItems.Definition>): Boolean {
+        val files = mutableMapOf<Identifier, ByteArray>()
+        for (def in definitions) {
+            val texture = def.texture ?: continue
+            val path = def.model.path
+            fun id(key: String) = Identifier.fromNamespaceAndPath("neoscripts", key)
+            files[id("textures/item/$path.png")] = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(owner.shaderImage(texture)))
+            files[id("models/item/$path.json")] =
+                """{"parent":"minecraft:item/generated","textures":{"layer0":"neoscripts:item/$path"}}""".toByteArray()
+            files[id("items/$path.json")] =
+                """{"model":{"type":"minecraft:model","model":"neoscripts:item/$path"}}""".toByteArray()
+        }
+        if (files.isEmpty()) return false
+        sessionModels[owner] = files
+        return true
+    }
+
+    @Synchronized fun removeSession(owner: ServerAssets) {
+        if (sessionModels.remove(owner) != null) reload()
+    }
 
     fun createPack(): Pack {
         val supplier = object : Pack.ResourcesSupplier {
@@ -30,6 +54,7 @@ internal object ReliefModels {
                     val files = mutableMapOf<Identifier, ByteArray>()
                     for (group in models.values) for ((key, json) in group) files[key] = json.toByteArray()
                     for (group in replacements.values) files.putAll(group)
+                    for (group in sessionModels.values) files.putAll(group)
                     Snapshot(files)
                 }
         }

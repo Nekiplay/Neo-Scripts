@@ -73,7 +73,7 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
             "max_count" -> valueOf(stack.maxStackSize.toDouble())
             "name" -> valueOf(stack.item.getName(stack).getFormattedString())
             "id" -> valueOf(BuiltInRegistries.ITEM.getId(stack.item))
-            "identifier" -> valueOf(stack.item.toString())
+            "identifier" -> valueOf(com.nekiplay.neoscripts.common.features.lua.RuntimeItems.identifier(stack) ?: stack.item.toString())
             "translation_id", "translationId" -> valueOf(stack.item.descriptionId)
             "display_name" -> valueOf(stack.displayName.getFormattedString())
             "is_empty", "isEmpty" -> valueOf(stack.isEmpty)

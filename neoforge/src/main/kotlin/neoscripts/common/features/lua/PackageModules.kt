@@ -1,6 +1,5 @@
-package com.nekiplay.neoscripts.client.features.lua
+package com.nekiplay.neoscripts.common.features.lua
 
-import com.nekiplay.neoscripts.common.features.lua.ScriptAssetFiles
 import org.luaj.vm2.Globals
 import org.luaj.vm2.LuaError
 import org.luaj.vm2.LuaTable
@@ -10,7 +9,7 @@ import org.luaj.vm2.lib.VarArgFunction
 import java.io.StringReader
 
 /** One resolver per entry. A module keeps its own relative require even in later callbacks. */
-internal class ServerLuaModules(private val globals: Globals, private val assets: ServerAssets) {
+internal class PackageModules(private val globals: Globals, private val resolve: (String) -> String?) {
     private val fallback = globals.get("require")
     private val cache = mutableMapOf<String, LuaValue>()
     private val loading = linkedSetOf<String>()
@@ -26,8 +25,8 @@ internal class ServerLuaModules(private val globals: Globals, private val assets
             if (ScriptAssetFiles.isLua(path)) {
                 val folder = caller.substringBeforeLast('/', "")
                 val local = if (folder.isEmpty()) path else "$folder/$path"
-                val key = if (assets.lua(local) != null) local else path
-                val source = assets.lua(key)
+                val key = if (resolve(local) != null) local else path
+                val source = resolve(key)
                 if (source != null) return loadModule(key, source, args.optboolean(2, false))
             }
             // The original server require enforces the built-in allowlist.

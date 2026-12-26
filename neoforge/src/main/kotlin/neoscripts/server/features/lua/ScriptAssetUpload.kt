@@ -66,10 +66,30 @@ internal class ScriptAssetUpload(list: LuaValue, private val config: java.nio.fi
         manifest = if (scripts.isnil()) null else {
             val entries = array(scripts, Files.MAX_ENTRIES)
             if (entries.isEmpty()) throw LuaError("Expected at least one client script")
-            Files.BATCH + entries.mapIndexed { i, value -> add(value, i + 1) }.joinToString("\n")
+            Files.BATCH + entries.mapIndexed { i, value ->
+                val path = add(value, i + 1)
+                if (value.istable() && value.rawget("common").optboolean(false)) Files.COMMON + path else path
+            }.joinToString("\n")
         }
         if (!list.isnil()) array(list, Files.MAX_FILES - names.size).forEach { add(it) }
     }
+    fun prepareCommon(owner: Any) {
+        val entries = manifest?.let(Files::entries).orEmpty().filter { it.startsWith(Files.COMMON) }
+        if (entries.isEmpty()) return
+        val paths = names.associateBy { it.lowercase() }
+        val definitions = com.nekiplay.neoscripts.common.features.lua.RuntimeItems.evaluate(
+            entries.map { it.removePrefix(Files.COMMON) }
+        ) { path ->
+            // Pin the bytes that were evaluated so a changed file cannot desync the two peers.
+            val name = paths[path.lowercase()] ?: return@evaluate null
+            Files.luaText(inline.getOrPut(name) { Files.read(Files.directory(config), name) })
+        }
+        for (def in definitions) def.texture?.let {
+            if (it.lowercase() !in paths) throw LuaError("Missing runtime item texture in files: $it")
+        }
+        com.nekiplay.neoscripts.common.features.lua.RuntimeItems.install(owner, definitions)
+    }
+
     val count get() = names.size
     private var index = 0
     private var offset = 0

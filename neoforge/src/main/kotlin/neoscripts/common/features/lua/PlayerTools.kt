@@ -25,7 +25,8 @@ import java.util.Optional
 
 internal fun LuaValue.textArg() = toComponent() ?: throw LuaError("Expected text or a component")
 internal fun LuaValue.posArg() = toVector() ?: Vec3(get("x").checkdouble(), get("y").checkdouble(), get("z").checkdouble())
-internal fun LuaValue.stackArg() = toItem() ?: ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(checkjstring())))
+internal fun LuaValue.stackArg() = toItem() ?: RuntimeItems.stack(checkjstring())
+    ?: ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(checkjstring())))
     .also { if (it.isEmpty) throw LuaError("Unknown item") }
 
 internal fun playerTool(name: String, current: () -> Player?, send: (Packet<in ClientGamePacketListener>) -> Unit): LuaValue? {

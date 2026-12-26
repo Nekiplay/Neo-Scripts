@@ -32,7 +32,9 @@ class Items : LuaValue() {
     class GetFromIdentifier : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             if (args.arg(1).isstring()) {
-                val optional = BuiltInRegistries.ITEM.get(Identifier.parse(args.arg(1).tojstring()))
+                val id = args.arg(1).tojstring()
+                com.nekiplay.neoscripts.common.features.lua.RuntimeItems.stack(id)?.let { return LuaItemStack(it) }
+                val optional = BuiltInRegistries.ITEM.get(Identifier.parse(id))
                 if (optional.isPresent) {
                     return LuaItemStack(
                         optional.get().value().defaultInstance
