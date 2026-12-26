@@ -58,6 +58,7 @@ object DynamicContentResourcePack : PackResources {
      */
     val repositorySource: RepositorySource = RepositorySource { consumer ->
         consumer.accept(createPack())
+        consumer.accept(ReliefModels.createPack())
     }
 
     fun createPack(): Pack {

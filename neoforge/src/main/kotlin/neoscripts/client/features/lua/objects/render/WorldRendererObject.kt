@@ -42,7 +42,7 @@ import com.nekiplay.neoscripts.client.utils.render.ShaderTarget
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
 import net.minecraft.world.entity.Mob
 import com.nekiplay.neoscripts.client.utils.render.primitive.PrimitiveCollectorImpl
-import net.minecraft.client.renderer.entity.state.ItemEntityRenderState
+import net.minecraft.client.renderer.entity.state.*
 import com.nekiplay.neoscripts.common.mixins.renderer.VisibleHandsMixin
 import com.nekiplay.neoscripts.client.sugar.toEntity
 import com.nekiplay.neoscripts.client.utils.render.WorldShaders
@@ -102,8 +102,8 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                         return varargsOf(FALSE, valueOf("Expected a living entity or target group"))
                     val condition = args.arg(first + 3)
                     return try {
-                        val source = args.checkjstring(first + 1)
-                        when (val stage = if (entity == null) target.checkjstring() else null) {
+                        val source = args.arg(first + 1)
+                        when (val stage = if (entity == null) shaderTarget(target.checkjstring()) else null) {
                             "world", "hand_outline", "hand_item_outline" -> LuaPostEffects.use(stage, source)
                             "block_outline" -> {
                                 val options = args.checktable(first + 2)
@@ -163,6 +163,11 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                                     selected.forEach { (state, color) -> state.outlineColor = color }
                                 }
                             }
+                            "player_armor", "horse_armor", "saddle" -> {
+                                require(condition.isnil() || condition.isfunction()) { "Expected an equipment condition" }
+                                val selected = if (condition.isnil()) null else selectEquipment(stage, condition)
+                                WorldShaders.bindEquipment(stage, source.checkjstring(), args.optjstring(first + 2, "auto"), selected)
+                            }
                             "players", "mobs" -> {
                                 if (condition.isfunction()) {
                                     val states = (context as PrimitiveCollectorImpl).worldState().entityRenderStates
@@ -173,17 +178,17 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                                         val targetEntity = mc.level?.getEntity(shaderTarget.`neo$entityId`())
                                             ?: return@forEach
                                         if (condition.call(LuaEntity(targetEntity)).toboolean())
-                                            WorldShaders.bind(targetEntity.getId(), source, args.optjstring(first + 2, "auto"))
+                                            WorldShaders.bind(targetEntity.getId(), source.checkjstring(), args.optjstring(first + 2, "auto"))
                                     }
                                 } else {
-                                    WorldShaders.bind(stage, source, args.optjstring(first + 2, "auto"))
+                                    WorldShaders.bind(stage, source.checkjstring(), args.optjstring(first + 2, "auto"))
                                 }
                             }
                             else -> {
                                 if (entity != null && condition.isfunction() &&
                                     !condition.call(LuaEntity(entity)).toboolean())
                                     WorldShaders.unbind(entity.id)
-                                else WorldShaders.bind(entity?.id ?: stage, source, args.optjstring(first + 2, "auto"))
+                                else WorldShaders.bind(entity?.id ?: stage, source.checkjstring(), args.optjstring(first + 2, "auto"))
                             }
                         }
                         TRUE
@@ -211,6 +216,52 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
             LuaValue.valueOf("renderQuad") to SubmitQuadFunction(),
             LuaValue.valueOf("renderHologramBlock") to RenderHologramBlockFunction()
         ) + drawFunctions(true, ::drawPath)
+    }
+
+    // Evaluate Lua during extraction. The equipment layers submit these same render-state stacks.
+    private fun selectEquipment(stage: String, condition: LuaValue): Set<ItemStack> {
+        val selected = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<ItemStack, Boolean>())
+        val states = (context as PrimitiveCollectorImpl).worldState().entityRenderStates
+        for (state in states) {
+            fun checkPiece(stack: ItemStack) {
+                if (stack.isEmpty) return
+                val id = (state as? ShaderTarget)?.`neo$entityId`() ?: return
+                val owner = mc.level?.getEntity(id) ?: return
+                if (condition.call(LuaItemStack(stack.copy()), LuaEntity(owner)).toboolean()) selected.add(stack)
+            }
+            when (stage) {
+                "player_armor" -> if (state is AvatarRenderState) {
+                    checkPiece(state.headEquipment)
+                    checkPiece(state.chestEquipment)
+                    checkPiece(state.legsEquipment)
+                    checkPiece(state.feetEquipment)
+                }
+                "horse_armor" -> if (state is EquineRenderState) checkPiece(state.bodyArmorItem)
+                "saddle" -> when (state) {
+                    is EquineRenderState -> checkPiece(state.saddle)
+                    is CamelRenderState -> checkPiece(state.saddle)
+                    is PigRenderState -> checkPiece(state.saddle)
+                    is StriderRenderState -> checkPiece(state.saddle)
+                    is NautilusRenderState -> checkPiece(state.saddle)
+                }
+            }
+        }
+        return selected
+    }
+
+    private fun shaderTarget(name: String): String = when (val key = name.lowercase()) {
+        "block", "blocks", "bo" -> "block_outline"
+        "mob", "mo" -> "mob_outline"
+        "item", "drop", "item_outline", "io" -> "outline"
+        "hand", "arm", "ho" -> "hand_outline"
+        "held_item", "held_o" -> "held_outline"
+        "hand_item", "combined" -> "hand_item_outline"
+        "screen", "post" -> "world"
+        "player" -> "players"
+        "armor" -> "player_armor"
+        "horse" -> "horse_armor"
+        "third_held" -> "third_person_held"
+        else -> key
     }
 
     private fun maskFromResult(result: Varargs): Int? {

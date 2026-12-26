@@ -1,0 +1,166 @@
+package com.nekiplay.neoscripts.client.features.lua.objects.misc
+
+import com.mojang.blaze3d.platform.NativeImage
+import net.minecraft.client.Minecraft
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
+import net.minecraft.server.packs.*
+import net.minecraft.server.packs.repository.Pack
+import net.minecraft.server.packs.repository.PackCompatibility
+import net.minecraft.server.packs.repository.PackSource
+import net.minecraft.server.packs.resources.IoSupplier
+import net.minecraft.world.flag.FeatureFlagSet
+import org.luaj.vm2.LuaValue
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.util.Optional
+
+/** Bake Lua height maps once. Resource loader threads only see immutable model snapshots. */
+internal object ReliefModels {
+    private val info = PackLocationInfo("neoscripts_relief", Component.literal("NeoScripts Relief"), PackSource.BUILT_IN, Optional.empty())
+    private val models = linkedMapOf<Textures, MutableMap<Identifier, String>>()
+    private var queued = false
+
+    fun createPack(): Pack {
+        val supplier = object : Pack.ResourcesSupplier {
+            override fun openPrimary(info: PackLocationInfo): PackResources = Snapshot(emptyMap())
+            override fun openFull(info: PackLocationInfo, metadata: Pack.Metadata): PackResources =
+                synchronized(this@ReliefModels) {
+                    val files = mutableMapOf<Identifier, ByteArray>()
+                    for (group in models.values) for ((key, json) in group) files[key] = json.toByteArray()
+                    Snapshot(files)
+                }
+        }
+        val metadata = Pack.Metadata(info.title(), PackCompatibility.COMPATIBLE, FeatureFlagSet.of(), emptyList())
+        return Pack(info, supplier, metadata, PackSelectionConfig(true, Pack.Position.TOP, true))
+    }
+
+    private class Snapshot(val files: Map<Identifier, ByteArray>) : PackResources by DynamicContentResourcePack {
+        override fun location() = info
+        override fun getNamespaces(type: PackType): Set<String> =
+            if (type == PackType.CLIENT_RESOURCES) files.keys.map { it.namespace }.toSet() else emptySet()
+
+        override fun getResource(type: PackType, id: Identifier): IoSupplier<InputStream>? =
+            if (type == PackType.CLIENT_RESOURCES) files[id]?.let { IoSupplier { ByteArrayInputStream(it) } } else null
+
+        override fun listResources(type: PackType, namespace: String, prefix: String, output: PackResources.ResourceOutput) {
+            if (type != PackType.CLIENT_RESOURCES) return
+            for ((id, bytes) in files) {
+                if (id.namespace == namespace && id.path.startsWith(prefix)) output.accept(id, IoSupplier { ByteArrayInputStream(bytes) })
+            }
+        }
+    }
+
+    @Synchronized fun remove(owner: Textures) {
+        if (models.remove(owner) != null) reload()
+    }
+
+    private fun reload() {
+        if (queued) return
+        queued = true
+        val client = Minecraft.getInstance()
+        client.schedule {
+            synchronized(this) { queued = false }
+            client.reloadResourcePacks()
+        }
+    }
+
+    fun install(owner: Textures, kind: String, name: String, height: LuaValue) {
+        require(kind == "block" || kind == "item") { "Expected 'block' or 'item'" }
+        val id = Identifier.parse(name)
+        fun file(path: String) = Identifier.fromNamespaceAndPath(id.namespace, path)
+        val sprite = "$kind/${id.path}"
+        val heights = Array(16) { DoubleArray(16) }
+        val resources = Minecraft.getInstance().resourceManager
+        resources.open(file("textures/$sprite.png")).use { stream ->
+            NativeImage.read(stream).use { image ->
+                require(image.height >= image.width) { "Expected a square sprite or vertical frames" }
+                for (y in 0..15) for (x in 0..15) {
+                    val pixel = image.getPixel((2*x+1)*image.width/32, (2*y+1)*image.width/32)
+                    if (pixel ushr 24 == 0) continue
+                    val args = intArrayOf(x, y, pixel shr 16 and 255, pixel shr 8 and 255, pixel and 255, pixel ushr 24)
+                    val value = height.invoke(LuaValue.varargsOf(Array<LuaValue>(6) { LuaValue.valueOf(args[it]) })).arg1()
+                    if (value.isnil() || value == LuaValue.FALSE) continue
+                    val depth = value.checkdouble()
+                    require(depth.isFinite() && depth in 0.0..8.0) { "Invalid relief at ($x,$y), expected 0..8" }
+                    heights[y][x] = depth
+                }
+            }
+        }
+        val block = kind == "block"
+        val geometry = buildElements(block, heights)
+        require(geometry.isNotEmpty()) { "Empty relief for $id" }
+        val model = if (block) sprite else "item/neoscripts_relief/${id.path}"
+        val properties = if (block) """"parent":"minecraft:block/block"""" else display
+        val texture = "${id.namespace}:$sprite"
+        val json = """{$properties,"textures":{"tex":"$texture","particle":"$texture"},"elements":[$geometry]}"""
+        val files = mutableMapOf(file("models/$model.json") to json)
+        if (!block) {
+            files[file("items/${id.path}.json")] = """{"model":{"type":"minecraft:select","property":"minecraft:display_context",
+                "cases":[{"when":["ground","firstperson_righthand","firstperson_lefthand","thirdperson_righthand","thirdperson_lefthand"],
+                "model":{"type":"minecraft:model","model":"${id.namespace}:$model"}}],
+                "fallback":{"type":"minecraft:model","model":"$texture"}}}"""
+        }
+        synchronized(this) {
+            val group = models.getOrPut(owner) { mutableMapOf() }
+            if (files.any { group[it.key] != it.value }) {
+                group.putAll(files)
+                reload()
+            }
+        }
+    }
+
+    private const val display = """"display":{
+        "ground":{"translation":[0,2,0],"scale":[0.5,0.5,0.5]},
+        "thirdperson_righthand":{"translation":[0,3,1],"scale":[0.55,0.55,0.55]},
+        "firstperson_righthand":{"rotation":[0,-90,25],"translation":[1.13,3.2,1.13],"scale":[0.68,0.68,0.68]}}"""
+
+    // Outward direction and the four local sprite edges in Minecraft's default UV orientation.
+    private enum class Face(val front: String, val left: String, val right: String, val top: String, val bottom: String) {
+        SOUTH("south","west","east","up","down"),
+        NORTH("north","east","west","up","down"),
+        WEST("west","north","south","up","down"),
+        EAST("east","south","north","up","down"),
+        UP("up","west","east","north","south"),
+        DOWN("down","west","east","south","north");
+
+        fun bounds(x: Int, y: Int, h: Double) = when (this) {
+            SOUTH -> """[$x,${15-y},16],"to":[${x+1},${16-y},${16+h}]"""
+            NORTH -> """[${15-x},${15-y},${-h}],"to":[${16-x},${16-y},0]"""
+            WEST -> """[${-h},${15-y},$x],"to":[0,${16-y},${x+1}]"""
+            EAST -> """[16,${15-y},${15-x}],"to":[${16+h},${16-y},${16-x}]"""
+            UP -> """[$x,16,$y],"to":[${x+1},${16+h},${y+1}]"""
+            DOWN -> """[$x,${-h},${15-y}],"to":[${x+1},0,${16-y}]"""
+        }
+    }
+
+    private fun buildElements(block: Boolean, heights: Array<DoubleArray>): String {
+        val elements = mutableListOf<String>()
+        if (block) {
+            val faces = Face.entries.joinToString { """"${it.front}":{"texture":"#tex","cullface":"${it.front}"}""" }
+            elements.add("""{"from":[0,0,0],"to":[16,16,16],"faces":{$faces}}""")
+        }
+        fun depth(x: Int, y: Int) = heights.getOrNull(y)?.getOrNull(x) ?: 0.0
+        for (y in 0..15) for (x in 0..15) {
+            val h = heights[y][x]
+            if (h == 0.0) continue
+            for (face in Face.entries) {
+                if (!block && face != Face.SOUTH) continue
+                val bounds = if (block) face.bounds(x,y,h) else """[$x,${15-y},${8-h}],"to":[${x+1},${16-y},${8+h}]"""
+                val cull = if (block) ""","cullface":"${face.front}"""" else ""
+                val faces = mutableListOf<String>()
+                fun add(side: String, u: Int = x, end: Int = x+1) {
+                    faces.add(""""$side":{"texture":"#tex","uv":[$u,$y,$end,${y+1}]$cull}""")
+                }
+                add(face.front)
+                if (!block) add("north", x+1, x)
+                if (depth(x-1,y) < h) add(face.left)
+                if (depth(x+1,y) < h) add(face.right)
+                if (depth(x,y-1) < h) add(face.top)
+                if (depth(x,y+1) < h) add(face.bottom)
+                elements.add("""{"from":$bounds,"faces":{${faces.joinToString()}}}""")
+            }
+        }
+        return elements.joinToString()
+    }
+}

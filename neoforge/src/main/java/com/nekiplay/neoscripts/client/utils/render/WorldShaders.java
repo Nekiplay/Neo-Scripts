@@ -4,16 +4,31 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.resources.Identifier;
 import java.io.*;
 import java.util.*;
 
 public final class WorldShaders {
-    private static final Set<String> GROUPS = Set.of("hands", "players", "mobs", "items", "held", "third_person_held", "ground", "sky", "map");
+    private static final Set<String> GROUPS = Set.of("hands", "players", "mobs", "items", "held", "third_person_held", "ground", "sky", "map",
+            "player_armor", "horse_armor", "saddle");
     private static final Map<File, Asset> cache = new HashMap<>();
     private static final Map<Object, Identifier> bindings = new HashMap<>();
     public interface DroppedItem {
         net.minecraft.world.item.ItemStack neo$stack();
+    }
+
+    private static final Map<String, Set<ItemStack>> equipmentFilters = new HashMap<>();
+
+    public static void bindEquipment(String target, String path, String layout, Set<ItemStack> selected) throws IOException {
+        bind(target, path, layout);
+        if (selected == null) equipmentFilters.remove(target);
+        else equipmentFilters.put(target, selected);
+    }
+
+    public static Identifier equipmentImage(String target, ItemStack stack) {
+        var selected = equipmentFilters.get(target);
+        return selected == null || selected.contains(stack) ? get(target) : null;
     }
 
     private static long frame;
@@ -57,6 +72,7 @@ public final class WorldShaders {
         LuaPostEffects.beginFrame();
         frame++;
         bindings.clear();
+        equipmentFilters.clear();
         cache.values().removeIf(asset -> {
             if (frame - asset.used <= 3) return false;
             Minecraft.getInstance().getTextureManager().release(asset.id);

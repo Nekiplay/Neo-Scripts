@@ -29,16 +29,24 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import java.util.function.BiPredicate;
 import java.io.IOException;
+import org.luaj.vm2.LuaValue;
+import com.mojang.blaze3d.shaders.ShaderType;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
 public final class LuaPostEffects {
-    private record Program(RenderPipeline pipeline, boolean depth) {}
+    private record Program(RenderPipeline pipeline, boolean depth, LuaNativeStages extra, LuaComputePass compute) {
+        void close() {
+            if (extra != null) extra.close();
+            if (compute != null) compute.close();
+        }
+    }
+    private static int serial;
     private record FileSource(long modified, String text) {}
     private static final Map<Path, FileSource> files = new HashMap<>();
-    private static final Map<String, Program> programs = new HashMap<>();
-    private static final Map<String, String> failedPrograms = new HashMap<>();
+    private static final Map<LuaShaderStages, Program> programs = new HashMap<>();
+    private static final Map<LuaShaderStages, String> failedPrograms = new HashMap<>();
     private static Program blockProgram;
     private static BlockMask blockMask;
     private static Program world;
@@ -74,7 +82,7 @@ public final class LuaPostEffects {
         specialHandMeshes.clear();
     }
 
-    private static String source(String input) throws IOException {
+    static String source(String input) throws IOException {
         if (input.stripLeading().startsWith("#version") || input.contains("\n")) return input;
         Path path = Path.of(input);
         long modified = Files.getLastModifiedTime(path).toMillis();
@@ -86,43 +94,56 @@ public final class LuaPostEffects {
         return cached.text;
     }
 
-    public static void use(String stage, String input) throws IOException {
-        String text = source(input);
-        boolean depth = stage.equals("world");
-        String key = stage + text;
+    private static Program create(LuaShaderStages key) {
+        var stages = key.stages();
+        if (stages.containsKey("compute")) {
+            var vk = LuaNativeStages.backend();
+            String code = stages.get("compute");
+            LuaComputePass compute = vk == null ? new LuaGlCompute(code) : new LuaVkCompute(vk, code);
+            return new Program(null, false, null, compute);
+        }
+        boolean depth = key.target().equals("world");
+        var id = Identifier.fromNamespaceAndPath("neoscripts", "post/lua_" + serial++);
+        var layout = BindGroupLayout.builder().withSampler("InSampler");
+        if (depth) layout.withSampler("DepthSampler");
+        var builder = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+                .withLocation(id).withFragmentShader(id).withBindGroupLayout(layout.build());
+        if (stages.containsKey("vertex")) builder.withVertexShader(id);
+        else builder.withVertexShader("core/screenquad");
+        return new Program(builder.build(), depth, new LuaNativeStages(key), null);
+    }
+
+    public static void use(String stage, LuaValue input) throws IOException {
+        var key = LuaShaderStages.read(stage, input);
         String previousFailure = failedPrograms.get(key);
         if (previousFailure != null) throw new IOException(previousFailure);
-        Program program = programs.get(key);
-        if (program == null) {
-            var id = Identifier.fromNamespaceAndPath("neoscripts", "post/lua_" + programs.size());
-            var layout = BindGroupLayout.builder().withSampler("InSampler");
-            if (depth) layout.withSampler("DepthSampler");
-            var pipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
-                    .withLocation(id).withVertexShader("core/screenquad").withFragmentShader(id)
-                    .withBindGroupLayout(layout.build()).build();
-            program = new Program(pipeline, depth);
-            programs.put(key, program);
-        }
-        // Both backends cache the compiled pipeline. Supply the source again after resource reloads.
-        var manager = Minecraft.getInstance().getShaderManager();
+        Program program = null;
         try {
-            var compiled = RenderSystem.getDevice().precompilePipeline(program.pipeline,
-                    (id, type) -> id.getNamespace().equals("neoscripts") ? text : manager.getShader(id, type));
-            if (!compiled.isValid()) {
-                String message = "GLSL compilation/link failed for '" + stage + "' (pipeline is invalid)";
-                failedPrograms.put(key, message);
-                com.mojang.logging.LogUtils.getLogger().error("{}\nShader source:\n{}", message, text);
-                throw new IOException(message);
+            program = programs.computeIfAbsent(key, LuaPostEffects::create);
+            if (program.compute == null) {
+                var manager = Minecraft.getInstance().getShaderManager();
+                program.extra.beginLink();
+                try {
+                    var compiled = RenderSystem.getDevice().precompilePipeline(program.pipeline,
+                            (id, type) -> id.getNamespace().equals("neoscripts")
+                                    ? key.stages().get(type == ShaderType.VERTEX ? "vertex" : "fragment")
+                                    : manager.getShader(id, type));
+                    if (!compiled.isValid()) throw new IllegalArgumentException("Invalid pipeline, see client log");
+                } finally {
+                    program.extra.endLink();
+                }
             }
-        } catch (IOException e) {
-            throw e;
         } catch (RuntimeException e) {
+            if (program != null) {
+                programs.remove(key);
+                program.close();
+            }
             String message = "GLSL compilation/link failed for '" + stage + "': " + e.getMessage();
             failedPrograms.put(key, message);
-            com.mojang.logging.LogUtils.getLogger().error("{}\nShader source:\n{}", message, text, e);
+            com.mojang.logging.LogUtils.getLogger().error("{} Shader stages: {}", message, key.stages(), e);
             throw new IOException(message, e);
         }
-        if (depth) world = program;
+        if (stage.equals("world")) world = program;
         else if (stage.equals("block_outline")) blockProgram = program;
         else if (stage.equals("hand_item_outline")) combined = program;
         else if (stage.equals("hand_outline")) armOutline = program;
@@ -321,7 +342,7 @@ public final class LuaPostEffects {
         }
     }
 
-    public static void selectBlocks(String source, CameraRenderState camera, Set<Block> blocks,
+    public static void selectBlocks(LuaValue source, CameraRenderState camera, Set<Block> blocks,
                                     int radius, boolean separate, BiPredicate<BlockState, BlockPos> condition) throws IOException {
         var selection = new BlockMask(camera, blocks, radius, separate, condition);
         use("block_outline", source);
@@ -345,16 +366,23 @@ public final class LuaPostEffects {
 
     private static void drawPass(Program program, RenderTarget target) {
         int w = target.width, h = target.height;
-        if (scratch == null) scratch = new TextureTarget("Lua post effects", w, h, false, GpuFormat.RGBA8_UNORM);
-        else if (scratch.width != w || scratch.height != h) scratch.resize(w, h);
+        LuaNativeStages.allocatingStorage = true;
+        try {
+            if (scratch == null) scratch = new TextureTarget("Lua post effects", w, h, false, GpuFormat.RGBA8_UNORM);
+            else if (scratch.width != w || scratch.height != h) scratch.resize(w, h);
+        } finally {
+            LuaNativeStages.allocatingStorage = false;
+        }
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        try (var pass = encoder.createRenderPass(() -> "Lua post effect", scratch.getColorTextureView(), Optional.of(new Vector4f(0.0f)))) {
+        if (program.compute != null) {
+            program.compute.dispatch(target, scratch);
+        } else try (var pass = encoder.createRenderPass(() -> "Lua post effect", scratch.getColorTextureView(), Optional.of(new Vector4f(0.0f)))) {
             pass.setPipeline(program.pipeline);
             RenderSystem.bindDefaultUniforms(pass);
             pass.bindTexture("InSampler", target.getColorTextureView(), sampler);
             if (program.depth) pass.bindTexture("DepthSampler", target.getDepthTextureView(), sampler);
-            pass.draw(3, 1, 0, 0);
+            program.extra.draw(() -> pass.draw(3, 1, 0, 0));
         }
         // The hand pass composites scratch directly. Preserve its input mask for the whole frame.
         if (target != silhouetteMask) {
@@ -367,6 +395,8 @@ public final class LuaPostEffects {
         scratch = null;
         if (silhouetteMask != null) silhouetteMask.destroyBuffers();
         silhouetteMask = null;
+        programs.values().forEach(Program::close);
+        programs.clear();
         files.clear();
         failedPrograms.clear();
         beginFrame();

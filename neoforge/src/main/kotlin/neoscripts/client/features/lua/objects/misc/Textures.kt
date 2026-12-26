@@ -54,6 +54,12 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
     override fun get(key: LuaValue): LuaValue {
         return when (key.tojstring()) {
             "getFromItem", "getItemTexture", "item" -> GetFromItem()
+            "relief" -> object : org.luaj.vm2.lib.ThreeArgFunction() {
+                override fun call(kind: LuaValue, name: LuaValue, height: LuaValue): LuaValue {
+                    ReliefModels.install(this@Textures, kind.checkjstring(), name.checkjstring(), height.checkfunction())
+                    return TRUE
+                }
+            }
             "getFromBlock", "getBlockTexture", "block" -> GetFromBlock()
             "getFromEntity", "getSkin", "entity" -> GetFromEntity()
             "clear", "clearCache", "cleanup" -> ClearCache()
@@ -204,7 +210,9 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
     }
 
     /** Releases every GPU texture owned by this script instance. Called automatically on script unload. */
-    fun cleanup() {        Pipeline.removeJobsOf(this)
+    fun cleanup() {
+        ReliefModels.remove(this)
+        Pipeline.removeJobsOf(this)
         for (handle in cache.values.toList()) {
             handle.releaseTexture()
         }
