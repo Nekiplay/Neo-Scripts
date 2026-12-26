@@ -5,7 +5,6 @@
   "mixins": [
     "ClientChunkManagerMixin",
     "ClientPlayerInteractionManagerAccessor",
-    "FramerateLimitTrackerMixin",
     "GameRendererMixin",
     "KeyboardMixin",
     "MinecraftClientAccessor",
