@@ -77,10 +77,10 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             "banPlayer", "ban" -> PlayerAction("ban")
             "unbanPlayer", "unban" -> PlayerAction("unban")
             "isBanned" -> PlayerAction("isBanned")
-            "requestClientScript" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
+            "requestClientScript", "requestClientScripts" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
                 val player = onlinePlayer(args.arg1()) ?: return@luaFn NIL
                 com.nekiplay.neoscripts.server.features.lua.ScriptRequests.send(
-                    owner ?: return@luaFn NIL, player, args.checkjstring(2), args.checkjstring(3), args.arg(4))
+                    owner ?: return@luaFn NIL, player, args.checkjstring(2), args.arg(3), args.arg(4))
             }
             "sendResourcePack", "pushResourcePack" -> SendResourcePack()
             "removeResourcePack", "popResourcePack" -> RemoveResourcePack()

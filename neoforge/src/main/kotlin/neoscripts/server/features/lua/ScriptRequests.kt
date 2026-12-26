@@ -13,13 +13,16 @@ object ScriptRequests {
                                var result: String? = null, var ready: Boolean = false)
     private val pending = mutableMapOf<String, Request>()
 
-    fun send(owner: LuaServerScript, player: ServerPlayer, name: String, source: String, assets: LuaValue = LuaValue.NIL): LuaValue {
+    fun send(owner: LuaServerScript, player: ServerPlayer, name: String, scripts: LuaValue, assets: LuaValue = LuaValue.NIL): LuaValue {
         if (!Regex("[a-zA-Z0-9_.-]{1,48}").matches(name)) throw LuaError("Invalid script name")
-        if (source.isBlank() || source.toByteArray().size > 30000 || '\u001b' in source)
-            throw LuaError("Expected Lua text up to 30000 UTF-8 bytes")
         if (pending.values.any { it.player.connection === player.connection }) return LuaValue.NIL
         val id = UUID.randomUUID().toString()
-        val upload = ScriptAssetUpload(assets)
+        val upload = ScriptAssetUpload(assets, scripts = if (scripts.istable()) scripts else LuaValue.NIL)
+        val source = upload.manifest ?: scripts.checkjstring().also {
+            if (it.isBlank() || it.toByteArray().size > 30000 || '\u001b' in it ||
+                it.startsWith(com.nekiplay.neoscripts.common.features.lua.ScriptAssetFiles.BATCH))
+                throw LuaError("Expected Lua text up to 30000 UTF-8 bytes")
+        }
         val header = if (upload.count == 0) name else "$name|${upload.count}"
         val payload = NeoLuaS2CPayload(CHANNEL, "$id\n$header\n$source")
         pending[id] = Request(owner, player, System.nanoTime(), payload, upload)

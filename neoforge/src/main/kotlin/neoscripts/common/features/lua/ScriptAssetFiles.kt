@@ -4,7 +4,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 
-/** Both peers enforce the same limits. No paths or executable files on the wire. */
+/** Only Lua sources may use relative package paths. Media files are flat. */
 internal object ScriptAssetFiles {
     const val CHUNK = 21 * 1024 // 28 KiB as Base64, below the UTF-8 packet limit
     const val MAX_FILES = 512
@@ -16,9 +16,36 @@ internal object ScriptAssetFiles {
     fun valid(name: String) = name.all { it.code < 128 } && filename.matches(name) &&
         !device.matches(name.substringBefore('.'))
 
+    const val BATCH = "!neoscripts-batch-v1\n"
+    const val MAX_ENTRIES = 32
+    private val luaPart = Regex("[a-zA-Z0-9_-]{1,64}")
+
+    fun isLua(name: String): Boolean {
+        if (name.length > 240 || !name.endsWith(".lua", true)) return false
+        return name.dropLast(4).split('/').all { luaPart.matches(it) && !device.matches(it) }
+    }
+
+    fun transferable(name: String) = valid(name) || isLua(name)
+
+    fun luaText(bytes: ByteArray): String {
+        require(bytes.size in 1..30000)
+        return bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF").also {
+            require(it.isNotBlank() && '\u001b' !in it && '\u0000' !in it)
+        }
+    }
+
+    fun entries(source: String): List<String> {
+        if (!source.startsWith(BATCH)) return emptyList()
+        val names = source.removePrefix(BATCH).split('\n')
+        require(names.size in 1..MAX_ENTRIES && names.all(::isLua))
+        require(names.distinctBy { it.lowercase() }.size == names.size)
+        return names
+    }
+
     private val shaders = setOf("glsl", "frag", "fsh", "vert", "vsh", "geom", "gsh", "tesc", "tese", "comp", "csh")
     fun isShader(name: String) = name.substringAfterLast('.').lowercase() in shaders
     fun limit(name: String): Long = when {
+        isLua(name) -> 30000L
         isShader(name) -> 1024L * 1024
         name.endsWith(".gif", true) -> 32L * 1024 * 1024
         else -> MAX_FILE
@@ -38,9 +65,14 @@ internal object ScriptAssetFiles {
     }
 
     fun read(directory: Path, name: String): ByteArray {
-        require(valid(name))
+        require(transferable(name))
         val path = directory.resolve(name)
+        require(path.startsWith(directory))
         require(path.toRealPath() == path && Files.isRegularFile(path, NOFOLLOW_LINKS))
+        if (isLua(name)) {
+            return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(30001) }
+                .also { luaText(it) }
+        }
         require(Files.size(path) in 1L..limit(name))
         return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(Files.size(path).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
             .also { require(it.size.toLong() in 1L..limit(name)) }

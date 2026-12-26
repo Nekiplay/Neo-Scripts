@@ -1,6 +1,7 @@
 package com.nekiplay.neoscripts.client.features.lua
 
 import com.nekiplay.neoscripts.ClientMain.LUA_MANAGER
+import com.nekiplay.neoscripts.common.features.lua.ScriptAssetFiles
 import com.nekiplay.neoscripts.common.network.NeoLuaC2SPayload
 import com.nekiplay.neoscripts.common.network.NeoPacketSenders
 import com.nekiplay.neoscripts.server.features.lua.ScriptRequests.CHANNEL
@@ -55,9 +56,11 @@ object ClientScriptRequests {
         if (header.startsWith('@')) return receiveChunk(id, header, source)
         val name = header.substringBefore('|')
         val count = if ('|' !in header) 0 else header.substringAfter('|').toIntOrNull() ?: return
-        if (count !in 0..com.nekiplay.neoscripts.common.features.lua.ScriptAssetFiles.MAX_FILES) return
+        if (count !in 0..ScriptAssetFiles.MAX_FILES) return
         if (!Regex("[0-9a-f-]{36}").matches(id) || !Regex("[a-zA-Z0-9_.-]{1,48}").matches(name) ||
             source.toByteArray().size > 30000 || '\u001b' in source) return
+        val entries = runCatching { ScriptAssetFiles.entries(source) }.getOrNull()
+        if (entries == null || entries.size > count) return reply(id, "error")
         tick()
         val address = mc.currentServer?.ip.orEmpty()
         val policy = ServerScriptPolicy.read(address)
@@ -76,7 +79,9 @@ object ClientScriptRequests {
                         id: String, name: String, source: String, count: Int) {
         val mc = Minecraft.getInstance()
         if (policy == "allow") return reply(id, accept(id, source, count))
-        val resourceInfo = if (count > 0) " The script includes $count image, shader or font file(s)." else ""
+        val entries = ScriptAssetFiles.entries(source)
+        val scripts = if (entries.size <= 1) "a Lua script" else "${entries.size} Lua scripts"
+        val resourceInfo = if (count > 0) " The request includes $count file(s), which may include Lua code." else ""
         val shown = System.nanoTime()
         lateinit var screen: ConfirmScreen
         screen = ConfirmScreen({ yes ->
@@ -92,7 +97,7 @@ object ClientScriptRequests {
                 reply(id, status)
             }
         }, Component.literal("Neo Scripts | $name"),
-            Component.literal("Server $address wants to run a Lua script on your client.$resourceInfo " +
+            Component.literal("Server $address wants to run $scripts on your client.$resourceInfo " +
                 "The script can use Neo Scripts client events and Lua libraries."),
             Component.literal("Run this session"), Component.literal("Decline"))
         prompt = screen
@@ -113,7 +118,14 @@ object ClientScriptRequests {
     }
 
     private fun launch(id: String, source: String, assets: ServerAssets): String {
-        if (start(id, source, assets)) {
+        val entries = ScriptAssetFiles.entries(source)
+        val success = if (entries.isEmpty()) start(id, source, assets) else {
+            // Validate the entire manifest before running the first entry.
+            entries.all { assets.lua(it) != null } && entries.withIndex().all { (index, file) ->
+                start("$id-$index", assets.lua(file) ?: return@all false, assets, file)
+            }
+        }
+        if (success) {
             sessionAssets.add(assets)
             return "accepted"
         }
@@ -139,14 +151,15 @@ object ClientScriptRequests {
         }
     }
 
-    private fun start(id: String, source: String, assets: ServerAssets): Boolean {
+    private fun start(id: String, source: String, assets: ServerAssets, file: String = ""): Boolean {
         val manager = LUA_MANAGER ?: return false
         val key = "remote-$id"
         if (manager.scripts.containsKey(key)) return false
         val script = runCatching { LuaClientScript(key, manager, fromServer = true) }.getOrNull() ?: return false
         return try {
             script.serverAssets = assets
-            script.runSource(source, key)
+            if (assets.hasLua()) ServerLuaModules(script.scriptGlobals, assets).install(file)
+            script.runSource(source, if (file.isEmpty()) key else "@$file")
             script.imguiLib?.onGlfwInit()
             script.sessionLocked = true
             manager.scripts[key] = script

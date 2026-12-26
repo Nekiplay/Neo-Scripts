@@ -16,15 +16,28 @@ import javax.imageio.stream.MemoryCacheImageOutputStream
 internal class ServerAssets(private val config: Path) : AutoCloseable {
     private var directory: Path? = null
     private val files = mutableMapOf<String, Path>()
+    private val sources = mutableMapOf<String, String>()
+
+    @Synchronized
+    fun lua(name: String): String? = sources[name.lowercase()]
+
+    @Synchronized
+    fun hasLua() = sources.isNotEmpty()
     private var closed = false
     var bytes = 0L
         private set
 
     @Synchronized
     fun install(name: String, data: ByteArray) {
-        require(!closed && Rules.valid(name) && data.size in 1..Rules.limit(name))
+        require(!closed && Rules.transferable(name) && data.size in 1..Rules.limit(name))
         val key = name.lowercase()
-        require(key !in files && files.size < Rules.MAX_FILES * 2)
+        require(key !in files && key !in sources && files.size + sources.size < Rules.MAX_FILES * 2)
+        if (Rules.isLua(name)) {
+            require(sources.size < Rules.MAX_FILES && bytes + data.size <= Rules.MAX_TOTAL)
+            sources[key] = Rules.luaText(data)
+            bytes += data.size
+            return
+        }
         val font = Rules.isFont(name)
         val gif = key.endsWith(".gif")
         val shader = Rules.isShader(key)
@@ -134,6 +147,7 @@ internal class ServerAssets(private val config: Path) : AutoCloseable {
     @Synchronized
     override fun close() {
         closed = true
+        sources.clear()
         val dir = directory ?: return
         if (runCatching { dir.toRealPath() == dir }.getOrDefault(false)) {
             for (file in files.values) runCatching { Files.deleteIfExists(file) }
@@ -156,7 +170,7 @@ internal class AssetDownload(val id: String, val source: String, val assets: Ser
         require(remaining > 0 && fields[2].toInt() == offset && size in 1..Rules.MAX_FILE)
         if (offset == 0) {
             name = fields[0]
-            require(Rules.valid(name) && size <= Rules.limit(name) && assets.bytes + size <= Rules.MAX_TOTAL)
+            require(Rules.transferable(name) && size <= Rules.limit(name) && assets.bytes + size <= Rules.MAX_TOTAL)
             buffer = ByteArray(size)
         }
         require(fields[0] == name && size == buffer.size)
