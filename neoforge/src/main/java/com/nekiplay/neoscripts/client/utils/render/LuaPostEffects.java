@@ -11,9 +11,11 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
+import org.joml.Vector4fc;
 import com.mojang.blaze3d.pipeline.*;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.systems.CommandEncoder;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
@@ -31,19 +33,46 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import java.util.function.BiPredicate;
 import java.io.IOException;
-import org.luaj.vm2.LuaValue;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.shaders.UniformType;
+import org.luaj.vm2.LuaValue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
 public final class LuaPostEffects {
-    private record Program(RenderPipeline pipeline, boolean depth, LuaNativeStages extra, LuaComputePass compute) {
+    private record Program(RenderPipeline pipeline, boolean depth, boolean scene, boolean params, LuaNativeStages extra, LuaComputePass compute) {
         void close() {
             if (extra != null) extra.close();
             if (compute != null) compute.close();
         }
     }
+    private record Compiled(Program program, Map<String, AbstractTexture> images) {}
+    private record UiPass(Program program, Map<String, AbstractTexture> images, float[] params, float[] color) {}
+    private record UiEffect(Program program, Map<String, AbstractTexture> images, float[] rect, float radius,
+                            float margin, float[] params, float[] color, boolean under) {}
+    private static final String RESOLVE_2D_FRAGMENT = """
+            #version 330
+            uniform sampler2D InSampler;
+            in vec2 texCoord;
+            out vec4 fragColor;
+            void main() {
+                vec4 color = texture(InSampler, texCoord);
+                vec3 rgb = color.a > 0.0001 ? min(color.rgb / color.a, vec3(1.0)) : vec3(0.0);
+                fragColor = vec4(rgb, color.a);
+            }
+            """;
+    private static final String BLIT_FRAGMENT = """
+            #version 330
+            uniform sampler2D InSampler;
+            in vec2 texCoord;
+            out vec4 fragColor;
+            void main() {
+                fragColor = texture(InSampler, texCoord);
+            }
+            """;
     private static int serial;
     private record FileSource(long modified, String text) {}
     private static final Map<Path, FileSource> files = new HashMap<>();
@@ -58,8 +87,18 @@ public final class LuaPostEffects {
     private static boolean blockDepthReady, entityDepthReady;
     private static Program world;
     private static Program outline;
+    private static UiPass ui;
+    private static final List<UiEffect> uiEffects = new ArrayList<>();
+    private static Program uiResolve;
+    private static Program uiBlit;
     private static TextureTarget scratch;
     private static TextureTarget silhouetteMask;
+    private static TextureTarget uiCanvas;
+    private static TextureTarget uiLayer;
+    private static TextureTarget uiComposite;
+    private static TextureTarget uiResolved;
+    private static GpuBuffer uiParams;
+    private static final ByteBuffer UI_PARAMS_BYTES = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder());
     private static Program held;
     private static Program armOutline;
     private static Program combined;
@@ -83,6 +122,8 @@ public final class LuaPostEffects {
         blockDepthReady = entityDepthReady = false;
         world = null;
         outline = null;
+        ui = null;
+        uiEffects.clear();
         held = null;
         armOutline = null;
         combined = null;
@@ -111,32 +152,59 @@ public final class LuaPostEffects {
             var vk = LuaNativeStages.backend();
             String code = stages.get("compute");
             LuaComputePass compute = vk == null ? new LuaGlCompute(code) : new LuaVkCompute(vk, code);
-            return new Program(null, false, null, compute);
+            return new Program(null, false, false, false, null, compute);
         }
-        boolean depth = key.target().equals("world");
+        String target = key.target();
+        boolean depth = target.equals("world");
+        boolean scene = target.equals("2d") || target.equals("2d_effect");
+        boolean params = scene;
+        boolean blend = target.equals("2d_effect") || target.equals("2d_blend");
         var id = Identifier.fromNamespaceAndPath("neoscripts", "post/lua_" + serial++);
         var layout = BindGroupLayout.builder().withSampler("InSampler");
         if (depth) layout.withSampler("DepthSampler");
+        if (scene) layout.withSampler("SceneSampler");
+        if (params) layout.withUniform("Shader2D", UniformType.UNIFORM_BUFFER);
         for (String sampler : key.samplers()) layout.withSampler(sampler);
         var builder = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
                 .withLocation(id).withFragmentShader(id).withBindGroupLayout(layout.build());
+        if (blend) builder.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT));
         if (stages.containsKey("vertex")) builder.withVertexShader(id);
         else builder.withVertexShader("core/screenquad");
-        return new Program(builder.build(), depth, new LuaNativeStages(key), null);
+        return new Program(builder.build(), depth, scene, params, new LuaNativeStages(key), null);
     }
 
-    private static void bindImages(RenderPass pass, Program program) {
-        var images = imagesByProgram.get(program);
+    private static void bindImages(RenderPass pass, Map<String, AbstractTexture> images) {
         if (images == null) return;
         images.forEach((name, texture) -> pass.bindTexture(name, texture.getTextureView(), texture.getSampler()));
     }
 
-    public static void use(String stage, LuaValue input, Map<String, String> images) throws IOException {
+    private static void bindImages(RenderPass pass, Program program) {
+        bindImages(pass, imagesByProgram.get(program));
+    }
+
+    private static void precompile(LuaShaderStages key, Program program) {
+        if (program.compute != null) return;
+        var manager = Minecraft.getInstance().getShaderManager();
+        program.extra.beginLink();
+        try {
+            var compiled = RenderSystem.getDevice().precompilePipeline(program.pipeline,
+                    (id, type) -> id.getNamespace().equals("neoscripts")
+                            ? key.stages().get(type == ShaderType.VERTEX ? "vertex" : "fragment")
+                            : manager.getShader(id, type));
+            if (!compiled.isValid()) throw new IllegalArgumentException("Invalid pipeline, see client log");
+        } finally {
+            program.extra.endLink();
+        }
+    }
+
+    private static Compiled compile(String stage, LuaValue input, Map<String, String> images) throws IOException {
         var key = LuaShaderStages.read(stage, input, images.keySet().stream().sorted().toList());
         if (!images.isEmpty() && key.stages().containsKey("compute"))
             throw new IOException("Named textures require a graphics pass");
         if (WorldShaders.isSurface(stage) && key.stages().containsKey("compute"))
             throw new IOException("Surface shaders require a fragment stage");
+        if (stage.equals("2d_effect") && key.stages().containsKey("compute"))
+            throw new IOException("2D rect effects require a graphics pass");
         String previousFailure = failedPrograms.get(key);
         if (previousFailure != null) throw new IOException(previousFailure);
         Map<String, AbstractTexture> loaded = new LinkedHashMap<>();
@@ -144,19 +212,7 @@ public final class LuaPostEffects {
         Program program = null;
         try {
             program = programs.computeIfAbsent(key, LuaPostEffects::create);
-            if (program.compute == null) {
-                var manager = Minecraft.getInstance().getShaderManager();
-                program.extra.beginLink();
-                try {
-                    var compiled = RenderSystem.getDevice().precompilePipeline(program.pipeline,
-                            (id, type) -> id.getNamespace().equals("neoscripts")
-                                    ? key.stages().get(type == ShaderType.VERTEX ? "vertex" : "fragment")
-                                    : manager.getShader(id, type));
-                    if (!compiled.isValid()) throw new IllegalArgumentException("Invalid pipeline, see client log");
-                } finally {
-                    program.extra.endLink();
-                }
-            }
+            precompile(key, program);
         } catch (RuntimeException e) {
             if (program != null) {
                 programs.remove(key);
@@ -167,7 +223,13 @@ public final class LuaPostEffects {
             com.mojang.logging.LogUtils.getLogger().error("{} Shader stages: {}", message, key.stages(), e);
             throw new IOException(message, e);
         }
-        if (!loaded.isEmpty()) imagesByProgram.put(program, loaded);
+        return new Compiled(program, loaded);
+    }
+
+    public static void use(String stage, LuaValue input, Map<String, String> images) throws IOException {
+        var compiled = compile(stage, input, images);
+        var program = compiled.program;
+        if (!compiled.images.isEmpty()) imagesByProgram.put(program, compiled.images);
         if (stage.equals("world")) world = program;
         else if (stage.equals("block_outline")) blockProgram = program;
         else if (stage.equals("hand_item_outline")) combined = program;
@@ -423,6 +485,148 @@ public final class LuaPostEffects {
         return outline != null;
     }
 
+    // A 2D program applies to the ImGui draw data rendered by the script that
+    // requests it. Its InSampler is the finished 2D layer with straight alpha;
+    // SceneSampler is the frame already underneath it. Alpha blends over the main
+    // framebuffer, so zero alpha leaves the screen untouched. Rect effects use the
+    // Shader2D uniform block and blend either below or above that UI layer.
+    public static void clear2D() {
+        ui = null;
+        uiEffects.clear();
+    }
+
+    public static boolean has2D() { return ui != null || !uiEffects.isEmpty(); }
+
+    public static void use2D(LuaValue input, Map<String, String> images, float[] params, float[] color) throws IOException {
+        var compiled = compile("2d", input, images);
+        ui = new UiPass(compiled.program, compiled.images, copy4(params, 0f), copy4(color, 1f));
+    }
+
+    public static void add2DEffect(LuaValue input, Map<String, String> images, float[] rect, float radius,
+                                   float margin, float[] params, float[] color, boolean under) throws IOException {
+        var compiled = compile("2d_effect", input, images);
+        uiEffects.add(new UiEffect(compiled.program, compiled.images, copy4(rect, 0f), Math.max(radius, 0f),
+                Math.max(margin, 0f), copy4(params, 0f), copy4(color, 1f), under));
+    }
+
+    private static float[] copy4(float[] values, float fallback) {
+        var result = new float[]{fallback, fallback, fallback, fallback};
+        if (values != null) for (int i = 0; i < 4 && i < values.length; i++) result[i] = values[i];
+        return result;
+    }
+
+    private static TextureTarget ensureUiTarget(TextureTarget target, String label, int width, int height) {
+        LuaNativeStages.allocatingStorage = true;
+        try {
+            if (target == null) return new TextureTarget(label, width, height, false, GpuFormat.RGBA8_UNORM);
+            if (target.width != width || target.height != height) target.resize(width, height);
+            return target;
+        } finally {
+            LuaNativeStages.allocatingStorage = false;
+        }
+    }
+
+    public static TextureTarget prepare2D(int width, int height) {
+        uiCanvas = ensureUiTarget(uiCanvas, "Lua 2D layer", width, height);
+        uiLayer = ensureUiTarget(uiLayer, "Lua 2D input", width, height);
+        return uiCanvas;
+    }
+
+    public static void draw2D(RenderTarget main) {
+        UiPass pass = ui;
+        var effects = new ArrayList<>(uiEffects);
+        ui = null;
+        uiEffects.clear();
+        if ((pass == null && effects.isEmpty()) || uiCanvas == null || uiLayer == null) return;
+        if (uiCanvas.width != main.width || uiCanvas.height != main.height) return;
+        try {
+            var encoder = RenderSystem.getDevice().createCommandEncoder();
+            renderInto(encoder, resolve2D(), uiCanvas, uiLayer, null, null, null, true);
+            var fullRect = new float[]{0f, 0f, main.width, main.height};
+            if (effects.isEmpty()) {
+                prepareScratch(main.width, main.height);
+                renderInto(encoder, pass.program, uiLayer, scratch, main, pass.images,
+                        uniformData(fullRect, 0f, pass.params, pass.color), true);
+                // Keep the straight-alpha result in scratch so alpha blends over the frame.
+                scratch.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
+                return;
+            }
+            TextureTarget base = uiLayer;
+            if (pass != null) {
+                uiResolved = ensureUiTarget(uiResolved, "Lua 2D base", main.width, main.height);
+                renderInto(encoder, pass.program, uiLayer, uiResolved, main, pass.images,
+                        uniformData(fullRect, 0f, pass.params, pass.color), true);
+                base = uiResolved;
+            }
+            uiComposite = ensureUiTarget(uiComposite, "Lua 2D composite", main.width, main.height);
+            encoder.clearColorTexture(uiComposite.getColorTexture(), new Vector4f(0.0f));
+            for (var effect : effects) if (effect.under)
+                renderEffect(encoder, effect, base, uiComposite, main);
+            renderInto(encoder, uiBlit(), base, uiComposite, null, null, null, false);
+            for (var effect : effects) if (!effect.under)
+                renderEffect(encoder, effect, base, uiComposite, main);
+            renderInto(encoder, resolve2D(), uiComposite, uiLayer, null, null, null, true);
+            uiLayer.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
+        } catch (RuntimeException e) {
+            com.mojang.logging.LogUtils.getLogger().error("2D shader pass failed", e);
+        }
+    }
+
+    private static Program resolve2D() {
+        if (uiResolve != null) return uiResolve;
+        try {
+            var key = LuaShaderStages.read("2d_resolve", LuaValue.valueOf(RESOLVE_2D_FRAGMENT), List.of());
+            var program = create(key);
+            precompile(key, program);
+            uiResolve = program;
+            return program;
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalStateException("Cannot compile 2D resolve shader", e);
+        }
+    }
+
+    private static Program uiBlit() {
+        if (uiBlit != null) return uiBlit;
+        try {
+            var key = LuaShaderStages.read("2d_blend", LuaValue.valueOf(BLIT_FRAGMENT), List.of());
+            var program = create(key);
+            precompile(key, program);
+            uiBlit = program;
+            return program;
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalStateException("Cannot compile 2D blend shader", e);
+        }
+    }
+
+    private static float[] uniformData(float[] rect, float radius, float[] params, float[] color) {
+        return new float[]{rect[0], rect[1], rect[2], rect[3], params[0], params[1], params[2], params[3],
+                color[0], color[1], color[2], color[3], radius, 0f, 0f, 0f};
+    }
+
+    private static void renderEffect(CommandEncoder encoder, UiEffect effect, RenderTarget base,
+                                     RenderTarget composite, RenderTarget main) {
+        int[] clip = null;
+        float[] rect = effect.rect;
+        float m = effect.margin;
+        int x0 = Math.max(0, (int)Math.floor(rect[0] - m));
+        int y0 = Math.max(0, (int)Math.floor(rect[1] - m));
+        int x1 = Math.min(composite.width, (int)Math.ceil(rect[0] + rect[2] + m));
+        int y1 = Math.min(composite.height, (int)Math.ceil(rect[1] + rect[3] + m));
+        if (x1 <= x0 || y1 <= y0) return;
+        clip = new int[]{x0, y0, x1 - x0, y1 - y0};
+        renderInto(encoder, effect.program, base, composite, main, effect.images,
+                uniformData(effect.rect, effect.radius, effect.params, effect.color), false, clip);
+    }
+
+    private static void write2DParams(CommandEncoder encoder, float[] data) {
+        if (uiParams == null) uiParams = RenderSystem.getDevice().createBuffer(
+                () -> "Lua 2D params", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 64);
+        UI_PARAMS_BYTES.clear();
+        for (int i = 0; i < 16; i++) UI_PARAMS_BYTES.putFloat(data[i]);
+        UI_PARAMS_BYTES.flip();
+        encoder.writeToBuffer(uiParams.slice(), UI_PARAMS_BYTES);
+    }
+
     public static void draw(RenderTarget main, RenderTarget mask, boolean hasMask) {
         if (world != null) drawPass(world, main);
         // The hand pass runs later and clears this private target before its first draw.
@@ -435,8 +639,7 @@ public final class LuaPostEffects {
         if (hasMask && outline != null) drawPass(outline, mask);
     }
 
-    private static void drawPass(Program program, RenderTarget target) {
-        int w = target.width, h = target.height;
+    private static void prepareScratch(int w, int h) {
         LuaNativeStages.allocatingStorage = true;
         try {
             if (scratch == null) scratch = new TextureTarget("Lua post effects", w, h, false, GpuFormat.RGBA8_UNORM);
@@ -444,21 +647,43 @@ public final class LuaPostEffects {
         } finally {
             LuaNativeStages.allocatingStorage = false;
         }
-        var encoder = RenderSystem.getDevice().createCommandEncoder();
-        var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+    }
+
+    private static void renderInto(CommandEncoder encoder, Program program, RenderTarget input, RenderTarget output,
+                                   RenderTarget scene, Map<String, AbstractTexture> images, float[] params, boolean clear) {
+        renderInto(encoder, program, input, output, scene, images, params, clear, null);
+    }
+
+    private static void renderInto(CommandEncoder encoder, Program program, RenderTarget input, RenderTarget output,
+                                   RenderTarget scene, Map<String, AbstractTexture> images, float[] params,
+                                   boolean clear, int[] scissor) {
         if (program.compute != null) {
-            program.compute.dispatch(target, scratch);
-        } else try (var pass = encoder.createRenderPass(() -> "Lua post effect", scratch.getColorTextureView(), Optional.of(new Vector4f(0.0f)))) {
+            program.compute.dispatch(input, output);
+            return;
+        }
+        if (program.params) write2DParams(encoder, params);
+        var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        Optional<Vector4fc> clearColor = clear ? Optional.of(new Vector4f(0.0f)) : Optional.empty();
+        try (var pass = encoder.createRenderPass(() -> "Lua post effect", output.getColorTextureView(), clearColor)) {
             pass.setPipeline(program.pipeline);
             RenderSystem.bindDefaultUniforms(pass);
-            pass.bindTexture("InSampler", target.getColorTextureView(), sampler);
-            if (program.depth) pass.bindTexture("DepthSampler", target.getDepthTextureView(), sampler);
-            bindImages(pass, program);
+            pass.bindTexture("InSampler", input.getColorTextureView(), sampler);
+            if (program.depth) pass.bindTexture("DepthSampler", input.getDepthTextureView(), sampler);
+            if (program.scene && scene != null) pass.bindTexture("SceneSampler", scene.getColorTextureView(), sampler);
+            if (program.params) pass.setUniform("Shader2D", uiParams);
+            bindImages(pass, images);
+            if (scissor != null) pass.enableScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
             program.extra.draw(() -> pass.draw(3, 1, 0, 0));
         }
+    }
+
+    private static void drawPass(Program program, RenderTarget target) {
+        prepareScratch(target.width, target.height);
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
+        renderInto(encoder, program, target, scratch, null, imagesByProgram.get(program), null, true);
         // The hand pass composites scratch directly. Preserve its input mask for the whole frame.
         if (target != silhouetteMask) {
-            encoder.copyTextureToTexture(scratch.getColorTexture(), target.getColorTexture(), 0, 0, 0, 0, 0, w, h);
+            encoder.copyTextureToTexture(scratch.getColorTexture(), target.getColorTexture(), 0, 0, 0, 0, 0, target.width, target.height);
         }
     }
 
@@ -467,6 +692,20 @@ public final class LuaPostEffects {
         scratch = null;
         if (silhouetteMask != null) silhouetteMask.destroyBuffers();
         silhouetteMask = null;
+        if (uiCanvas != null) uiCanvas.destroyBuffers();
+        uiCanvas = null;
+        if (uiLayer != null) uiLayer.destroyBuffers();
+        uiLayer = null;
+        if (uiComposite != null) uiComposite.destroyBuffers();
+        uiComposite = null;
+        if (uiResolved != null) uiResolved.destroyBuffers();
+        uiResolved = null;
+        if (uiParams != null) uiParams.close();
+        uiParams = null;
+        if (uiResolve != null) uiResolve.close();
+        uiResolve = null;
+        if (uiBlit != null) uiBlit.close();
+        uiBlit = null;
         programs.values().forEach(Program::close);
         WorldShaders.releaseSurfaces();
         programs.clear();
