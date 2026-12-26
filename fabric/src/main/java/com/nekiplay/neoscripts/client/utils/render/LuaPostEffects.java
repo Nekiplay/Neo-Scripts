@@ -23,6 +23,11 @@ import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import java.util.function.BiPredicate;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,10 +38,13 @@ public final class LuaPostEffects {
     private record FileSource(long modified, String text) {}
     private static final Map<Path, FileSource> files = new HashMap<>();
     private static final Map<String, Program> programs = new HashMap<>();
+    private static final Map<String, String> failedPrograms = new HashMap<>();
+    private static Program blockProgram;
+    private static BlockMask blockMask;
     private static Program world;
     private static Program outline;
     private static TextureTarget scratch;
-    private static TextureTarget handMask;
+    private static TextureTarget silhouetteMask;
     private static Program held;
     private static Program armOutline;
     private static Program combined;
@@ -52,6 +60,8 @@ public final class LuaPostEffects {
     private static boolean missingGeometry;
 
     public static void beginFrame() {
+        blockProgram = null;
+        blockMask = null;
         world = null;
         outline = null;
         held = null;
@@ -80,6 +90,8 @@ public final class LuaPostEffects {
         String text = source(input);
         boolean depth = stage.equals("world");
         String key = stage + text;
+        String previousFailure = failedPrograms.get(key);
+        if (previousFailure != null) throw new IOException(previousFailure);
         Program program = programs.get(key);
         if (program == null) {
             var id = Identifier.fromNamespaceAndPath("neoscripts", "post/lua_" + programs.size());
@@ -93,10 +105,25 @@ public final class LuaPostEffects {
         }
         // Both backends cache the compiled pipeline. Supply the source again after resource reloads.
         var manager = Minecraft.getInstance().getShaderManager();
-        var compiled = RenderSystem.getDevice().precompilePipeline(program.pipeline,
-                (id, type) -> id.getNamespace().equals("neoscripts") ? text : manager.getShader(id, type));
-        if (!compiled.isValid()) throw new IOException("GLSL compilation failed for " + stage + " (see client log)");
+        try {
+            var compiled = RenderSystem.getDevice().precompilePipeline(program.pipeline,
+                    (id, type) -> id.getNamespace().equals("neoscripts") ? text : manager.getShader(id, type));
+            if (!compiled.isValid()) {
+                String message = "GLSL compilation/link failed for '" + stage + "' (pipeline is invalid)";
+                failedPrograms.put(key, message);
+                com.mojang.logging.LogUtils.getLogger().error("{}\nShader source:\n{}", message, text);
+                throw new IOException(message);
+            }
+        } catch (IOException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            String message = "GLSL compilation/link failed for '" + stage + "': " + e.getMessage();
+            failedPrograms.put(key, message);
+            com.mojang.logging.LogUtils.getLogger().error("{}\nShader source:\n{}", message, text, e);
+            throw new IOException(message, e);
+        }
         if (depth) world = program;
+        else if (stage.equals("block_outline")) blockProgram = program;
         else if (stage.equals("hand_item_outline")) combined = program;
         else if (stage.equals("hand_outline")) armOutline = program;
         else if (stage.equals("held_outline")) held = program;
@@ -176,16 +203,16 @@ public final class LuaPostEffects {
         // arm between draws: the shader must see a single alpha silhouette.
         if (combined != null) {
             if (!armCaptured && handLayers.isEmpty() && specialHandMeshes.isEmpty()) return;
-            if (!armCaptured) clearHandMask();
+            if (!armCaptured) clearSilhouette();
             for (var layer : handLayers) drawLayer(layer);
             handLayers.clear();
             drawSpecialHandMeshes();
             armCaptured = false;
-            compositeHand(combined);
+            compositeSilhouette(combined);
             return;
         }
         if (armCaptured && armOutline != null) {
-            compositeHand(armOutline);
+            compositeSilhouette(armOutline);
             armCaptured = false;
         }
         if (held == null) return;
@@ -196,11 +223,11 @@ public final class LuaPostEffects {
             return;
         }
         missingGeometry = false;
-        clearHandMask();
+        clearSilhouette();
         for (var layer : handLayers) drawLayer(layer);
         handLayers.clear();
         drawSpecialHandMeshes();
-        compositeHand(held);
+        compositeSilhouette(held);
     }
 
     // Capture while the player model still has the pose and sleeve visibility of this arm.
@@ -211,28 +238,28 @@ public final class LuaPostEffects {
             arm.render(pose, out, light, OverlayTexture.NO_OVERLAY);
             try (var mesh = out.build()) {
                 if (mesh == null) return;
-                if (!armCaptured) clearHandMask();
+                if (!armCaptured) clearSilhouette();
                 drawMaskMesh(mesh, skin);
                 armCaptured = true;
             }
         }
     }
 
-    private static void clearHandMask() {
+    private static void clearSilhouette() {
         var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if (handMask == null)
-            handMask = new TextureTarget("Lua held item mask", main.width, main.height, true, GpuFormat.RGBA8_UNORM);
-        else if (handMask.width != main.width || handMask.height != main.height)
-            handMask.resize(main.width, main.height);
+        if (silhouetteMask == null)
+            silhouetteMask = new TextureTarget("Lua silhouette mask", main.width, main.height, true, GpuFormat.RGBA8_UNORM);
+        else if (silhouetteMask.width != main.width || silhouetteMask.height != main.height)
+            silhouetteMask.resize(main.width, main.height);
 
         // JOML's no-arg Vector4f has w=1. The edge shader needs zero alpha outside the model.
         RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
-                handMask.getColorTexture(), new Vector4f(0.0f), handMask.getDepthTexture(), 0.0);
+                silhouetteMask.getColorTexture(), new Vector4f(0.0f), silhouetteMask.getDepthTexture(), 0.0);
     }
 
-    private static void compositeHand(Program program) {
+    private static void compositeSilhouette(Program program) {
         var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        drawPass(program, handMask);
+        drawPass(program, silhouetteMask);
         scratch.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
     }
 
@@ -270,7 +297,7 @@ public final class LuaPostEffects {
     }
 
     private static void drawMaskMesh(MeshData mesh, Identifier textureId) {
-        try (var vertices = RenderSystem.getDevice().createBuffer(() -> "Hand mask vertices",
+        try (var vertices = RenderSystem.getDevice().createBuffer(() -> "Silhouette vertices",
                 GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer())) {
             drawMaskBuffer(vertices, mesh.drawState().indexCount(), textureId);
         }
@@ -282,8 +309,8 @@ public final class LuaPostEffects {
         var indexBuffer = indices.getBuffer(count);
         var transforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                     () -> "Hand silhouette", handMask.getColorTextureView(), Optional.empty(),
-                     handMask.getDepthTextureView(), OptionalDouble.empty())) {
+                     () -> "Lua silhouette", silhouetteMask.getColorTextureView(), Optional.empty(),
+                     silhouetteMask.getDepthTextureView(), OptionalDouble.empty())) {
             pass.setPipeline(RenderPipelines.OUTLINE_NO_CULL);
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", transforms);
@@ -294,12 +321,25 @@ public final class LuaPostEffects {
         }
     }
 
+    public static void selectBlocks(String source, CameraRenderState camera, Set<Block> blocks,
+                                    int radius, boolean separate, BiPredicate<BlockState, BlockPos> condition) throws IOException {
+        var selection = new BlockMask(camera, blocks, radius, separate, condition);
+        use("block_outline", source);
+        blockMask = selection;
+    }
+
     public static boolean hasOutline() {
         return outline != null;
     }
 
     public static void draw(RenderTarget main, RenderTarget mask, boolean hasMask) {
         if (world != null) drawPass(world, main);
+        // The hand pass runs later and clears this private target before its first draw.
+        if (blockMask != null && !blockMask.empty()) {
+            clearSilhouette();
+            blockMask.draw(mesh -> drawMaskMesh(mesh, whiteTexture()));
+            compositeSilhouette(blockProgram);
+        }
         if (hasMask && outline != null) drawPass(outline, mask);
     }
 
@@ -317,7 +357,7 @@ public final class LuaPostEffects {
             pass.draw(3, 1, 0, 0);
         }
         // The hand pass composites scratch directly. Preserve its input mask for the whole frame.
-        if (target != handMask) {
+        if (target != silhouetteMask) {
             encoder.copyTextureToTexture(scratch.getColorTexture(), target.getColorTexture(), 0, 0, 0, 0, 0, w, h);
         }
     }
@@ -325,9 +365,10 @@ public final class LuaPostEffects {
     public static void close() {
         if (scratch != null) scratch.destroyBuffers();
         scratch = null;
-        if (handMask != null) handMask.destroyBuffers();
-        handMask = null;
+        if (silhouetteMask != null) silhouetteMask.destroyBuffers();
+        silhouetteMask = null;
         files.clear();
+        failedPrograms.clear();
         beginFrame();
     }
 }

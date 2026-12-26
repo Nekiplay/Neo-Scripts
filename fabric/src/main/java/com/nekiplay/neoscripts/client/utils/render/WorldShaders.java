@@ -127,4 +127,8 @@ public final class WorldShaders {
     public static Identifier get(Object key) {
         return bindings.get(key);
     }
+
+    public static void unbind(Object target) {
+        bindings.remove(target);
+    }
 }

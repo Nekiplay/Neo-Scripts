@@ -54,6 +54,7 @@ import java.util.function.Supplier
 class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() {
     companion object {
         private const val GLYPH_CACHE_MAX = 256
+        private val reportedShaderErrors = ConcurrentHashMap.newKeySet<String>()
 
         private val glyphCache = object : LinkedHashMap<String, Font.PreparedText>(GLYPH_CACHE_MAX, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Font.PreparedText>): Boolean {
@@ -99,18 +100,39 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                     val entity = target.toEntity()
                     if (entity != null && entity !is net.minecraft.world.entity.LivingEntity)
                         return varargsOf(FALSE, valueOf("Expected a living entity or target group"))
+                    val condition = args.arg(first + 3)
                     return try {
                         val source = args.checkjstring(first + 1)
                         when (val stage = if (entity == null) target.checkjstring() else null) {
                             "world", "hand_outline", "hand_item_outline" -> LuaPostEffects.use(stage, source)
+                            "block_outline" -> {
+                                val options = args.checktable(first + 2)
+                                val ids = options.get("blocks").checktable()
+                                val blocks = (1..ids.length()).map { i ->
+                                    val id = Identifier.parse(ids.get(i).checkjstring())
+                                    BuiltInRegistries.BLOCK.get(id).orElseThrow {
+                                        IllegalArgumentException("Unknown block: $id")
+                                    }.value()
+                                }.toSet()
+                                require(blocks.isNotEmpty()) { "Expected a non-empty blocks list" }
+                                val radius = options.get("radius").optint(16)
+                                require(radius > 0) { "Expected a positive block radius" }
+                                val separate = options.get("separate").optboolean(false)
+                                require(condition.isnil() || condition.isfunction()) { "Expected a block condition" }
+                                val camera = (context as PrimitiveCollectorImpl).worldState().cameraRenderState
+                                LuaPostEffects.selectBlocks(source, camera, blocks, radius, separate) { state, pos ->
+                                    condition.isnil() || condition.call(LuaBlockState(state), LuaBlockPos(pos)).toboolean()
+                                }
+                            }
                             "held_outline" -> {
                                 val select = args.checkfunction(first + 2)
                                 val hands = mc.gameRenderer.itemInHandRenderer as VisibleHandsMixin
                                 fun mask(stack: ItemStack, slot: String): Int {
                                     if (stack.isEmpty) return 0
-                                    val result = select.call(LuaItemStack(stack.copy()), valueOf(slot))
-                                    if (!result.toboolean()) return 0
-                                    return if (result.isnumber()) result.toint() or 0xff000000.toInt() else -1
+                                    val item = LuaItemStack(stack.copy())
+                                    if (condition.isfunction() && !condition.call(item, valueOf(slot)).toboolean()) return 0
+                                    val result = select.invoke(varargsOf(arrayOf(item, valueOf(slot))))
+                                    return maskFromResult(result) ?: 0
                                 }
                                 val main = mask(hands.`neo$mainHand`(), "main")
                                 val off = mask(hands.`neo$offHand`(), "off")
@@ -123,7 +145,7 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                                 val select = args.checkfunction(first + 2)
                                 val states = (context as PrimitiveCollectorImpl).worldState().entityRenderStates
                                 val selected = states.mapNotNull { state ->
-                                    val targetValue = if (stage == "mob_outline") {
+                                    val targetValue: LuaValue = if (stage == "mob_outline") {
                                         val id = (state as? ShaderTarget)?.`neo$entityId`() ?: return@mapNotNull null
                                         val mob = mc.level?.getEntity(id) as? Mob ?: return@mapNotNull null
                                         LuaEntity(mob)
@@ -132,20 +154,46 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
                                         val stack = (state as WorldShaders.DroppedItem).`neo$stack`()
                                         LuaItemStack(stack.copy())
                                     }
-                                    val mask = select.call(targetValue)
-                                    if (!mask.toboolean()) return@mapNotNull null
-                                    state to (if (mask.isnumber()) mask.toint() or 0xff000000.toInt() else -1)
+                                    if (condition.isfunction() && !condition.call(targetValue).toboolean()) return@mapNotNull null
+                                    val mask = maskFromResult(select.invoke(varargsOf(arrayOf(targetValue)))) ?: return@mapNotNull null
+                                    state to mask
                                 }
                                 if (selected.isNotEmpty()) {
                                     LuaPostEffects.use("outline", source)
                                     selected.forEach { (state, color) -> state.outlineColor = color }
                                 }
                             }
-                            else -> WorldShaders.bind(entity?.id ?: stage, source, args.optjstring(first + 2, "auto"))
+                            "players", "mobs" -> {
+                                if (condition.isfunction()) {
+                                    val states = (context as PrimitiveCollectorImpl).worldState().entityRenderStates
+                                    states.forEach { state ->
+                                        val shaderTarget = state as? ShaderTarget ?: return@forEach
+                                        val isPlayer = state is net.minecraft.client.renderer.entity.state.AvatarRenderState
+                                        if ((stage == "players") != isPlayer) return@forEach
+                                        val targetEntity = mc.level?.getEntity(shaderTarget.`neo$entityId`())
+                                            ?: return@forEach
+                                        if (condition.call(LuaEntity(targetEntity)).toboolean())
+                                            WorldShaders.bind(targetEntity.getId(), source, args.optjstring(first + 2, "auto"))
+                                    }
+                                } else {
+                                    WorldShaders.bind(stage, source, args.optjstring(first + 2, "auto"))
+                                }
+                            }
+                            else -> {
+                                if (entity != null && condition.isfunction() &&
+                                    !condition.call(LuaEntity(entity)).toboolean())
+                                    WorldShaders.unbind(entity.id)
+                                else WorldShaders.bind(entity?.id ?: stage, source, args.optjstring(first + 2, "auto"))
+                            }
                         }
                         TRUE
                     } catch (e: Exception) {
-                        varargsOf(FALSE, valueOf(e.message ?: "Shader load failed"))
+                        val message = e.message ?: "Shader load failed"
+                        if (!message.startsWith("GLSL compilation/link failed") &&
+                            reportedShaderErrors.add("${target}:${message}")) {
+                            com.mojang.logging.LogUtils.getLogger().error("renderShader failed for target '{}': {}", target, message, e)
+                        }
+                        varargsOf(FALSE, valueOf(message))
                     }
                 }
             },
@@ -163,6 +211,17 @@ class WorldRendererObject(private val context: PrimitiveCollector?): LuaValue() 
             LuaValue.valueOf("renderQuad") to SubmitQuadFunction(),
             LuaValue.valueOf("renderHologramBlock") to RenderHologramBlockFunction()
         ) + drawFunctions(true, ::drawPath)
+    }
+
+    private fun maskFromResult(result: Varargs): Int? {
+        val colorValue = result.arg1()
+        if (!colorValue.toboolean()) return null
+        val color = if (colorValue.isnumber()) colorValue.toint() else -1
+        val alpha = if (result.narg() >= 2 && result.arg(2).isnumber()) {
+            val thickness = result.arg(2).todouble()
+            (if (thickness <= 1.0) thickness * 255.0 else thickness).toInt().coerceIn(0, 255)
+        } else 255
+        return (color and 0x00ffffff) or (alpha shl 24)
     }
 
     private fun drawPath(path: DrawPath): Boolean {
