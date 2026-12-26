@@ -21,6 +21,13 @@ abstract class LuaPostEffectMixin {
         neo$rawMask = false;
     }
 
+    @Inject(method = "lambda$addMainPass$0", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeSolid()V"))
+    private void neo$opaqueDepth(CallbackInfo ci) {
+        LuaPostEffects.prepareDepth(gameRenderer.mainRenderTarget(), neo$rawMask ? entityOutlineTarget : null);
+    }
+
+
     // Only the first chain processes the entity mask. Leave transparency untouched.
     @Redirect(method = "render", at = @At(value = "INVOKE", ordinal = 0,
             target = "Lnet/minecraft/client/renderer/PostChain;addToFrame(Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder;IILnet/minecraft/client/renderer/PostChain$TargetBundle;)V"))

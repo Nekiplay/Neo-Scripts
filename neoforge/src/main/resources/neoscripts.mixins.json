@@ -63,6 +63,7 @@
   "client": [
     "renderer.VisibleHandsMixin",
     "renderer.LuaPostEffectMixin",
+    "renderer.OutlineDepthMixin",
     "renderer.LuaGlProgramMixin",
     "renderer.LuaGlTopologyMixin",
     "renderer.LuaVkFeaturesMixin",
@@ -73,6 +74,8 @@
     "renderer.ItemShaderMixin",
     "renderer.EquipmentShaderMixin",
     "renderer.LivingShaderStateMixin",
+    "renderer.PlayerReliefMixin",
+    "renderer.ModelPartReliefMixin",
     "renderer.SkyShaderMixin",
     "gui.ManageServerScreenMixin",
     "entity.MixinClientPlayerTravel",

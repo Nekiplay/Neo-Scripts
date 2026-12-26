@@ -54,6 +54,8 @@ public final class LuaPostEffects {
     private static final Map<Program, Map<String, AbstractTexture>> imagesByProgram = new IdentityHashMap<>();
     private static Program blockProgram;
     private static BlockMask blockMask;
+    private static OutlineDepth blockDepth = OutlineDepth.ALWAYS, entityDepth = OutlineDepth.ALWAYS;
+    private static boolean blockDepthReady, entityDepthReady;
     private static Program world;
     private static Program outline;
     private static TextureTarget scratch;
@@ -77,6 +79,8 @@ public final class LuaPostEffects {
         imagesByProgram.clear();
         blockProgram = null;
         blockMask = null;
+        blockDepth = entityDepth = OutlineDepth.ALWAYS;
+        blockDepthReady = entityDepthReady = false;
         world = null;
         outline = null;
         held = null;
@@ -347,7 +351,7 @@ public final class LuaPostEffects {
         Identifier white = whiteTexture();
         try {
             for (var mesh : specialHandMeshes) {
-                drawMaskBuffer(mesh.vertices(), mesh.indexCount(), white);
+                drawMaskBuffer(mesh.vertices(), mesh.indexCount(), white, RenderPipelines.OUTLINE_NO_CULL);
             }
         } finally {
             specialHandMeshes.forEach(SpecialHandMesh::close);
@@ -356,13 +360,17 @@ public final class LuaPostEffects {
     }
 
     private static void drawMaskMesh(MeshData mesh, Identifier textureId) {
+        drawMaskMesh(mesh, textureId, RenderPipelines.OUTLINE_NO_CULL);
+    }
+
+    private static void drawMaskMesh(MeshData mesh, Identifier textureId, RenderPipeline pipeline) {
         try (var vertices = RenderSystem.getDevice().createBuffer(() -> "Silhouette vertices",
                 GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer())) {
-            drawMaskBuffer(vertices, mesh.drawState().indexCount(), textureId);
+            drawMaskBuffer(vertices, mesh.drawState().indexCount(), textureId, pipeline);
         }
     }
 
-    private static void drawMaskBuffer(GpuBuffer vertices, int count, Identifier textureId) {
+    private static void drawMaskBuffer(GpuBuffer vertices, int count, Identifier textureId, RenderPipeline pipeline) {
         var texture = Minecraft.getInstance().getTextureManager().getTexture(textureId);
         var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
         var indexBuffer = indices.getBuffer(count);
@@ -370,7 +378,7 @@ public final class LuaPostEffects {
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                      () -> "Lua silhouette", silhouetteMask.getColorTextureView(), Optional.empty(),
                      silhouetteMask.getDepthTextureView(), OptionalDouble.empty())) {
-            pass.setPipeline(RenderPipelines.OUTLINE_NO_CULL);
+            pass.setPipeline(pipeline);
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", transforms);
             pass.bindTexture("Sampler0", texture.getTextureView(), texture.getSampler());
@@ -381,11 +389,35 @@ public final class LuaPostEffects {
     }
 
     public static void selectBlocks(LuaValue source, Map<String, String> images, CameraRenderState camera, Set<Block> blocks,
-                                    int radius, boolean separate, BiPredicate<BlockState, BlockPos> condition) throws IOException {
+                                    int radius, boolean separate, OutlineDepth depth, BiPredicate<BlockState, BlockPos> condition) throws IOException {
         var selection = new BlockMask(camera, blocks, radius, separate, condition);
         use("block_outline", source, images);
         blockMask = selection;
+        blockDepth = depth;
     }
+
+    public static void useOutline(LuaValue source, Map<String, String> images, OutlineDepth depth) throws IOException {
+        use("outline", source, images);
+        entityDepth = depth;
+    }
+
+    // Called after the outline clear and opaque terrain, before translucent terrain.
+    public static void prepareDepth(RenderTarget main, RenderTarget entities) {
+        if (entityDepth != OutlineDepth.ALWAYS && entities != null) {
+            entities.copyDepthFrom(main);
+            entityDepthReady = true;
+        }
+        if (blockDepth != OutlineDepth.ALWAYS && blockMask != null && !blockMask.empty()) {
+            clearSilhouette();
+            silhouetteMask.copyDepthFrom(main);
+            blockDepthReady = true;
+        }
+    }
+
+    public static RenderPipeline entityPipeline(RenderPipeline original) {
+        return entityDepthReady ? entityDepth.apply(original) : original;
+    }
+
 
     public static boolean hasOutline() {
         return outline != null;
@@ -395,8 +427,9 @@ public final class LuaPostEffects {
         if (world != null) drawPass(world, main);
         // The hand pass runs later and clears this private target before its first draw.
         if (blockMask != null && !blockMask.empty()) {
-            clearSilhouette();
-            blockMask.draw(mesh -> drawMaskMesh(mesh, whiteTexture()));
+            if (!blockDepthReady) clearSilhouette();
+            var pipeline = blockDepth.blockPipeline();
+            blockMask.draw(mesh -> drawMaskMesh(mesh, whiteTexture(), pipeline));
             compositeSilhouette(blockProgram);
         }
         if (hasMask && outline != null) drawPass(outline, mask);

@@ -38,6 +38,7 @@ import org.luaj.vm2.Varargs
 import org.luaj.vm2.lib.VarArgFunction
 import java.io.File
 import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects
+import com.nekiplay.neoscripts.client.utils.render.OutlineDepth
 import com.nekiplay.neoscripts.client.utils.render.ShaderTarget
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
 import net.minecraft.world.entity.Mob
@@ -140,6 +141,13 @@ void main() {
                         }
                         val input = request?.rawget("source") ?: second
                         val option = args.arg(first + 2)
+                        val depthOption = request?.rawget("depth")
+                            ?: if (stage == "block_outline" && option.istable()) option.rawget("depth") else NIL
+                        require(depthOption.isnil() || stage == "block_outline" || stage == "outline" || stage == "mob_outline") {
+                            "depth is supported for block_outline, outline and mob_outline"
+                        }
+                        val depth = OutlineDepth.parse(depthOption)
+
                         val selector = request?.rawget("select") ?: option
                         val global = stage in globalShaderTargets
                         val shortCondition = global && option.isfunction() && args.arg(first + 3).isnil()
@@ -173,7 +181,7 @@ void main() {
                                 val separate = options.get("separate").optboolean(false)
                                 require(condition.isnil() || condition.isfunction()) { "Expected a block condition" }
                                 val camera = (context as PrimitiveCollectorImpl).worldState().cameraRenderState
-                                LuaPostEffects.selectBlocks(source, images, camera, blocks, radius, separate) { state, pos ->
+                                LuaPostEffects.selectBlocks(source, images, camera, blocks, radius, separate, depth) { state, pos ->
                                     condition.isnil() || condition.call(LuaBlockState(state), LuaBlockPos(pos)).toboolean()
                                 }
                             }
@@ -212,7 +220,7 @@ void main() {
                                     state to mask
                                 }
                                 if (selected.isNotEmpty()) {
-                                    LuaPostEffects.use("outline", source, images)
+                                    LuaPostEffects.useOutline(source, images, depth)
                                     selected.forEach { (state, color) -> state.outlineColor = color }
                                 }
                             }

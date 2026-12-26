@@ -116,6 +116,38 @@ internal object ReliefModels {
         }
     }
 
+    fun edit(owner: Textures, kind: String, name: String, callback: LuaValue) {
+        require(kind in setOf("block", "item", "entity")) { "Expected block, item or entity" }
+        val id = Identifier.parse(name)
+        val file = Identifier.fromNamespaceAndPath(id.namespace, "textures/$kind/${id.path}.png")
+        val source = Minecraft.getInstance().resourceManager.open(file).use { stream ->
+            NativeImage.read(stream).use { TexturePixels(it) }
+        }
+        val output = java.awt.image.BufferedImage(source.width, source.height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        source.each(callback, false) { x, y, original, result ->
+            fun channel(index: Int): Int {
+                val n = result.checkdouble(index)
+                require(n in 0.0..255.0 && n == n.toInt().toDouble()) { "Expected integer channel 0..255 at ($x,$y)" }
+                return n.toInt()
+            }
+            val color = if (result.arg1().isnil()) original else {
+                val alpha = if (result.arg(4).isnil()) original ushr 24 else channel(4)
+                (alpha shl 24) or (channel(1) shl 16) or (channel(2) shl 8) or channel(3)
+            }
+            output.setRGB(x, y, color)
+        }
+        val png = java.io.ByteArrayOutputStream().use {
+            javax.imageio.ImageIO.write(output, "png", it)
+            it.toByteArray()
+        }
+        synchronized(this) {
+            val group = replacements.getOrPut(owner) { mutableMapOf() }
+            if (png.contentEquals(group[file])) return
+            group[file] = png
+            reload()
+        }
+    }
+
     fun install(owner: Textures, kind: String, name: String, height: LuaValue) {
         require(kind == "block" || kind == "item") { "Expected 'block' or 'item'" }
         val id = Identifier.parse(name)
@@ -126,12 +158,12 @@ internal object ReliefModels {
         resources.open(file("textures/$sprite.png")).use { stream ->
             NativeImage.read(stream).use { image ->
                 require(image.height >= image.width) { "Expected a square sprite or vertical frames" }
-                for (y in 0..15) for (x in 0..15) {
-                    val pixel = image.getPixel((2*x+1)*image.width/32, (2*y+1)*image.width/32)
-                    if (pixel ushr 24 == 0) continue
-                    val args = intArrayOf(x, y, pixel shr 16 and 255, pixel shr 8 and 255, pixel and 255, pixel ushr 24)
-                    val value = height.invoke(LuaValue.varargsOf(Array<LuaValue>(6) { LuaValue.valueOf(args[it]) })).arg1()
-                    if (value.isnil() || value == LuaValue.FALSE) continue
+                val grid = TexturePixels(16, 16) { x, y ->
+                    image.getPixel((2*x+1)*image.width/32, (2*y+1)*image.width/32)
+                }
+                grid.each(height, true) { x, y, _, result ->
+                    val value = result.arg1()
+                    if (value.isnil() || value == LuaValue.FALSE) return@each
                     val depth = value.checkdouble()
                     require(depth.isFinite() && depth in 0.0..8.0) { "Invalid relief at ($x,$y), expected 0..8" }
                     heights[y][x] = depth

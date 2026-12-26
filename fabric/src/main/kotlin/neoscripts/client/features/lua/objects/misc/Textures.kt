@@ -3,6 +3,7 @@ package com.nekiplay.neoscripts.client.features.lua.objects.misc
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.imguiId
 import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.registerImage
 import com.mojang.blaze3d.platform.NativeImage
+import com.nekiplay.neoscripts.client.utils.render.SkinRelief
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaBlockState
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
@@ -52,6 +53,48 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
     override fun get(key: LuaValue): LuaValue {
         return when (key.tojstring()) {
             "getFromItem", "getItemTexture", "item" -> GetFromItem()
+            "pixels" -> object : org.luaj.vm2.lib.TwoArgFunction() {
+                override fun call(kind: LuaValue, target: LuaValue): LuaValue {
+                    val type = kind.checkjstring()
+                    require(type in setOf("block", "item", "entity")) { "Expected block, item or entity" }
+                    return readPixels(type, target) ?: NIL
+                }
+            }
+            "skinRelief" -> object : org.luaj.vm2.lib.TwoArgFunction() {
+                override fun call(target: LuaValue, callback: LuaValue): LuaValue {
+                    val player = if (target.tojstring() == "self") Minecraft.getInstance().player
+                        else target.toEntity() as? AbstractClientPlayer
+                    player ?: return FALSE
+                    val height = callback.checkfunction()
+                    val file = player.skin.body().texturePath()
+                    if (SkinRelief.matches(this@Textures, player.id, file)) return TRUE
+                    val source = resourcePixels(file, false) ?: return FALSE
+                    if (source.width != 64 || source.height != 64) return FALSE
+                    val heights = FloatArray(64 * 64)
+                    source.each(height, true, { x, y ->
+                        (y < 16 && x >= 32) || (y in 32..47 && x < 56) ||
+                            (y >= 48 && (x < 16 || x >= 48))
+                    }) { x, y, _, result ->
+                        val value = result.arg1()
+                        if (!value.isnil() && value != FALSE) {
+                            val depth = value.checkdouble()
+                            require(depth in 0.0..2.0) { "Expected skin depth 0..2 at ($x,$y)" }
+                            heights[y * 64 + x] = depth.toFloat()
+                        }
+                    }
+                    SkinRelief.install(this@Textures, player.id, file, heights)
+                    return TRUE
+                }
+            }
+            "heldPixels" -> object : OneArgFunction() {
+                override fun call(hand: LuaValue): LuaValue = readPixels("held", hand) ?: NIL
+            }
+            "edit" -> object : org.luaj.vm2.lib.ThreeArgFunction() {
+                override fun call(kind: LuaValue, name: LuaValue, callback: LuaValue): LuaValue {
+                    ReliefModels.edit(this@Textures, kind.checkjstring(), name.checkjstring(), callback.checkfunction())
+                    return TRUE
+                }
+            }
             "replace" -> object : org.luaj.vm2.lib.ThreeArgFunction() {
                 override fun call(kind: LuaValue, name: LuaValue, path: LuaValue): LuaValue {
                     ReliefModels.replace(this@Textures, kind.checkjstring(), name.checkjstring(), path.checkjstring())
@@ -72,6 +115,64 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             "resource" -> LiveTexture(Part.RESOURCE)
             "clear", "clearCache", "cleanup" -> ClearCache()
             else -> super.get(key)
+        }
+    }
+
+    private fun readPixels(kind: String, target: LuaValue): TexturePixels? {
+        val mc = Minecraft.getInstance()
+        if (target.type() == TSTRING && kind != "held") {
+            val id = Identifier.parse(target.checkjstring())
+            val file = Identifier.fromNamespaceAndPath(id.namespace, "textures/$kind/${id.path}.png")
+            return resourcePixels(file, kind != "entity")
+        }
+        val sprite = when (kind) {
+            "block" -> {
+                val state = (target as? LuaBlockState)?.blockState ?: return null
+                mc.modelManager.blockStateModelSet.getParticleMaterial(state).sprite()
+            }
+            "item" -> {
+                val drop = target.toEntity() as? net.minecraft.world.entity.item.ItemEntity
+                val stack = drop?.item ?: target.toItemStack() ?: return null
+                extractSprite(stack, ItemDisplayContext.GROUND, drop)
+            }
+            "held" -> {
+                val player = mc.player ?: return null
+                val main = target.optjstring("main")
+                require(main == "main" || main == "off") { "Expected main or off" }
+                val right = (player.mainArm == net.minecraft.world.entity.HumanoidArm.RIGHT) == (main == "main")
+                val stack = if (main == "main") player.mainHandItem else player.offhandItem
+                if (stack.isEmpty) return null
+                extractSprite(stack, if (right) ItemDisplayContext.FIRST_PERSON_RIGHT_HAND else ItemDisplayContext.FIRST_PERSON_LEFT_HAND, player)
+            }
+            "entity" -> {
+                val entity = target.toEntity() ?: return null
+                val file = if (entity is AbstractClientPlayer) entity.skin.body().texturePath()
+                    else resolveEntityTexture(entity) ?: return null
+                return resourcePixels(file, false)
+            }
+            else -> return null
+        } ?: return null
+        val contents = sprite.contents()
+        val image = (contents as SpriteContentsAccessor).originalImage
+        return TexturePixels(image, contents.width(), contents.height())
+    }
+
+    private fun resourcePixels(file: Identifier, atlas: Boolean): TexturePixels? {
+        val mc = Minecraft.getInstance()
+        val resource = mc.resourceManager.getResource(file).orElse(null)
+        if (resource == null) {
+            if (atlas) return null
+            val dynamic = mc.textureManager.getTexture(file) as? net.minecraft.client.renderer.texture.DynamicTexture
+            return dynamic?.pixels?.let { TexturePixels(it) }
+        }
+        return try {
+            resource.open().use { stream ->
+                NativeImage.read(stream).use { image ->
+                    TexturePixels(image, image.width, if (atlas) minOf(image.width, image.height) else image.height)
+                }
+            }
+        } catch (_: java.io.IOException) {
+            null
         }
     }
 
@@ -265,6 +366,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
 
     /** Releases every GPU texture owned by this script instance. Called automatically on script unload. */
     fun cleanup() {
+        SkinRelief.clear(this)
         ReliefModels.remove(this)
         Pipeline.removeJobsOf(this)
         for (handle in cache.values.toList()) {
@@ -441,12 +543,14 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             }
         }
 
-        private fun extractSprite(stack: ItemStack): TextureAtlasSprite? {
+        private fun extractSprite(stack: ItemStack, display: ItemDisplayContext = ItemDisplayContext.GUI, owner: Entity? = null): TextureAtlasSprite? {
             val mc = Minecraft.getInstance()
             return try {
                 val state = ItemStackRenderState()
-                mc.itemModelResolver.updateForTopItem(
-                    state, stack, ItemDisplayContext.GUI, mc.level, null, 0
+                if (owner is LivingEntity) mc.itemModelResolver.updateForLiving(state, stack, display, owner)
+                else if (owner != null) mc.itemModelResolver.updateForNonLiving(state, stack, display, owner)
+                else mc.itemModelResolver.updateForTopItem(
+                    state, stack, display, mc.level, null, 0
                 )
                 val accessor = state as ItemStackRenderStateAccessor
                 var sprite: TextureAtlasSprite? = null
