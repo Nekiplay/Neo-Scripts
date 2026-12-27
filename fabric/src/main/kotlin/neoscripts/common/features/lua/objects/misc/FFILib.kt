@@ -2,7 +2,6 @@ package com.nekiplay.neoscripts.common.features.lua.objects.misc
 
 import com.sun.jna.Callback
 import com.sun.jna.Memory
-import com.sun.jna.Native
 import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
 import com.sun.jna.CallbackReference
@@ -17,7 +16,11 @@ import org.luaj.vm2.lib.OneArgFunction
 import org.luaj.vm2.lib.ThreeArgFunction
 import org.luaj.vm2.lib.TwoArgFunction
 import org.luaj.vm2.lib.VarArgFunction
-import java.lang.Byte
+import org.luaj.vm2.LuaError
+import java.lang.foreign.Arena
+import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
+import java.lang.ref.Reference
 import java.lang.ref.Cleaner
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
@@ -25,48 +28,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.collections.iterator
 import kotlin.text.iterator
 
-data class CField(
-    val name: String,
-    val type: CType,
-    val offset: Int,
-    val bitOffset: Int = 0,
-    val bitSize: Int = 0
-)
-
-data class CType(
-    val name: String,
-    val size: Int,
-    val nativeClass: Class<*>,
-    val fields: Map<String, CField>? = null,
-    val alignment: Int = -1,
-    val isUnion: Boolean = false,
-    val arraySize: Int = 0,
-    val isPacked: Boolean = false,
-    val enumValues: Map<String, Int>? = null,
-    val isEnum: Boolean = false
-)
-
-data class CFunctionSignature(
-    val name: String,
-    val returnType: CType,
-    val argTypes: List<CType>
-)
-
 class FFILib : LuaTable() {
 
-    private val typeRegistry = ConcurrentHashMap<String, CType>()
+    private val declarations = CDeclarations()
+    private val typeRegistry = declarations.types
     private val loadedLibraries = ConcurrentHashMap<String, NativeLibrary>()
     private val callbackCache = ConcurrentHashMap<Long, WeakReference<Callback>>()
     private val gcEntries = ConcurrentHashMap<Long, Pair<Pointer, LuaValue>>()
     private val metatypeRegistry = ConcurrentHashMap<String, LuaTable>()
-    private val typeOfRegistry = ConcurrentHashMap<String, CType>()
-    private val functionRegistry = ConcurrentHashMap<String, CFunctionSignature>()
     private var debugMode = AtomicBoolean(false)
     private val cleaner = Cleaner.create()
 
     init {
-        registerBasicTypes()
-
         set("cdef", CDefFunction())
         set("load", LoadFunction())
         set("new", NewFunction())
@@ -91,204 +64,25 @@ class FFILib : LuaTable() {
         set("C", NativeLibWrapper(NativeLibrary.getProcess(), "C"))
     }
 
-    private fun registerBasicTypes() {
-        val types = listOf(
-            CType("int", 4, Integer.TYPE),
-            CType("uint32_t", 4, Integer.TYPE),
-            CType("int32_t", 4, Integer.TYPE),
-            CType("long", 8, java.lang.Long.TYPE),
-            CType("int64_t", 8, java.lang.Long.TYPE),
-            CType("uint64_t", 8, java.lang.Long.TYPE),
-            CType("size_t", Native.SIZE_T_SIZE, java.lang.Long.TYPE),
-            CType("float", 4, java.lang.Float.TYPE),
-            CType("double", 8, java.lang.Double.TYPE),
-            CType("char", 1, Byte.TYPE),
-            CType("bool", 1, java.lang.Boolean.TYPE),
-            CType("void", 0, Void.TYPE),
-            CType("ptr", Native.POINTER_SIZE, Pointer::class.java),
-            CType("uintptr_t", Native.POINTER_SIZE, Pointer::class.java)
-        )
-        types.forEach { typeRegistry[it.name] = it }
-    }
-
-    private fun registerEnum(name: String, values: Map<String, Int>, size: Int) {
-        typeRegistry[name] = CType(name, size, Integer.TYPE, enumValues = values, isEnum = true)
-    }
-
-    private fun parseCDef(cdefString: String): CType? {
-        // Очищаем строку от комментариев и лишних пробелов
-        val cleanCdef = cdefString
-            .replace(Regex("//.*"), "")
-            .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
-            .trim()
-
-        log("parseCDef input: $cleanCdef")
-
-        // 1. Парсинг функций: "int printf(const char* format, ...);"
-        // Ищем паттерн: тип_возврата имя_функции ( аргументы );
-        val funcRegex = Regex("""([\w\*]+)\s+(\w+)\s*\(([^)]*)\)\s*;""")
-        val funcMatch = funcRegex.find(cleanCdef)
-        if (funcMatch != null) {
-            val retTypeName = funcMatch.groupValues[1].replace("*", "").trim()
-            val funcName = funcMatch.groupValues[2]
-            val argsStr = funcMatch.groupValues[3]
-
-            val retType = typeRegistry[retTypeName] ?: typeRegistry["ptr"]!!
-            val argTypes = mutableListOf<CType>()
-
-            if (argsStr.trim().isNotEmpty() && argsStr.trim() != "void") {
-                argsStr.split(",").forEach { arg ->
-                    val parts = arg.trim().split(Regex("\\s+"))
-                    val typePart = parts[0].replace("*", "").trim()
-                    argTypes.add(typeRegistry[typePart] ?: typeRegistry["ptr"]!!)
-                }
-            }
-
-            functionRegistry[funcName] = CFunctionSignature(funcName, retType, argTypes)
-            log("Registered function signature: $funcName")
-            return null // Функции не возвращают CType
-        }
-
-        // 2. Парсинг Typedef: "typedef int HWND;"
-        if (cleanCdef.startsWith("typedef")) {
-            val typedefRegex = Regex("""typedef\s+(.+?)\s+(\w+)\s*;""")
-            val typedefMatch = typedefRegex.find(cleanCdef)
-            if (typedefMatch != null) {
-                val baseTypeStr = typedefMatch.groupValues[1].replace("*", "").trim()
-                val newName = typedefMatch.groupValues[2]
-                val base = typeRegistry[baseTypeStr] ?: typeRegistry["ptr"]!!
-                val newType = base.copy(name = newName)
-                typeRegistry[newName] = newType
-                return newType
-            }
-        }
-
-        // 3. Парсинг Enum
-        val enumRegex = Regex("""enum\s+(\w+)?\s*\{([^}]+)\}""")
-        val enumMatch = enumRegex.find(cleanCdef)
-        if (enumMatch != null) {
-            val enumName = enumMatch.groupValues[1] ?: "anonymous_enum_${System.currentTimeMillis()}"
-            val valuesStr = enumMatch.groupValues[2]
-            val values = mutableMapOf<String, Int>()
-            var currentValue = 0
-            valuesStr.split(",").forEach { pair ->
-                if (pair.isBlank()) return@forEach
-                val parts = pair.trim().split("=")
-                val name = parts[0].trim()
-                currentValue = if (parts.size > 1) parts[1].trim().toIntOrNull() ?: currentValue else currentValue
-                values[name] = currentValue++
-            }
-            val enumType = CType(enumName, 4, Integer.TYPE, enumValues = values, isEnum = true)
-            typeRegistry[enumName] = enumType
-            return enumType
-        }
-
-        // 4. Парсинг Struct / Union
-        val structRegex = Regex("""(struct|union)\s+(\w+)\s*\{([\s\S]*?)\s*\}(?:\s*__attribute__\(\(packed\)\))?""")
-        val structMatch = structRegex.find(cleanCdef)
-        if (structMatch != null) {
-            val kind = structMatch.groupValues[1]
-            val structName = structMatch.groupValues[2]
-            val body = structMatch.groupValues[3]
-            val isPacked = cleanCdef.contains("__attribute__((packed))")
-            val isUnion = kind == "union"
-
-            val type = parseStructBody(structName, body, isPacked, isUnion)
-            typeRegistry[structName] = type
-            return type
-        }
-
-        log("parseCDef: no match found for '$cleanCdef'")
-        return null
-    }
-
-    private fun parseStructBody(name: String, body: String, isPacked: Boolean, isUnion: Boolean = false): CType {
-        val fields = mutableMapOf<String, CField>()
-        var offset = 0
-        var maxSize = 0
-
-        val lines = body.split(";").filter { it.trim().isNotEmpty() }
-        for (line in lines) {
-            val parts = line.trim().split(Regex("\\s+"))
-            if (parts.size < 2) continue
-
-            val typeName = parts[0]
-            val fieldNameWithArray = parts[1]
-            
-            val arrayMatch = Regex("""(\w+)\[(\d+)\]""").find(fieldNameWithArray)
-            val fieldName = arrayMatch?.groupValues?.get(1) ?: fieldNameWithArray
-            val arraySize = arrayMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
-
-            var fieldType = typeRegistry[typeName]
-            
-            if (arraySize > 0 && fieldType != null) {
-                fieldType = CType(
-                    name = "${fieldType.name}[$arraySize]",
-                    size = fieldType.size * arraySize,
-                    nativeClass = fieldType.nativeClass,
-                    arraySize = arraySize
-                )
-            }
-
-            if (fieldType == null) continue
-
-            val bitfieldMatch = Regex(""":(\d+)""").find(fieldNameWithArray)
-            val bitSize = bitfieldMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
-
-            val actualFieldType = if (bitSize > 0) {
-                fieldType.copy(name = fieldType.name)
-            } else fieldType
-
-            if (isUnion) {
-                fields[fieldName] = CField(fieldName, actualFieldType, 0, if (bitSize > 0) 0 else 0, bitSize)
-                if (actualFieldType.size > maxSize) maxSize = actualFieldType.size
-            } else {
-                var align = if (isPacked) 1 else actualFieldType.size
-                if (offset % align != 0) offset += align - (offset % align)
-                
-                fields[fieldName] = CField(fieldName, actualFieldType, offset, 0, bitSize)
-                offset += actualFieldType.size
-                if (actualFieldType.size > maxSize) maxSize = actualFieldType.size
-            }
-        }
-
-        var structSize = if (isUnion) maxSize else offset
-        if (!isPacked && structSize % 8 != 0) structSize += 8 - (structSize % 8)
-
-        return CType(name, structSize, Pointer::class.java, fields, isPacked = isPacked, isUnion = isUnion)
-    }
-
     inner class CDefFunction : TwoArgFunction() {
-        override fun call(arg: LuaValue, config: LuaValue?): LuaValue {
+        override fun call(arg: LuaValue, config: LuaValue?): LuaValue = try {
+            define(arg, config)
+        } catch (e: IllegalArgumentException) {
+            error("ffi.cdef: ${e.message}")
+        } catch (e: ArithmeticException) {
+            error("ffi.cdef: type size overflow")
+        }
+
+        private fun define(arg: LuaValue, config: LuaValue?): LuaValue {
             if (config != null && !config.isnil()) {
                 val name = config.get("name").checkjstring()
                 val layout = config.get("layout").checktable()
 
-                val fields = mutableMapOf<String, CField>()
-                var offset = 0
-                var maxSize = 0
-                val isPacked = config.get("packed").toboolean()
-                val isUnion = config.get("union").toboolean()
-
-                for (i in 1..layout.length()) {
-                    val f = layout.get(i).checktable()
-                    val fName = f.get(1).checkjstring()
-                    val fTypeName = f.get(2).checkjstring()
-                    val fType = typeRegistry[fTypeName] ?: return error("FFI: Unknown type $fTypeName")
-
-                    if (isUnion) {
-                        fields[fName] = CField(fName, fType, 0)
-                        if (fType.size > maxSize) maxSize = fType.size
-                    } else {
-                        if (!isPacked && offset % fType.size != 0) offset += fType.size - (offset % fType.size)
-                        fields[fName] = CField(fName, fType, offset)
-                        offset += fType.size
-                        if (fType.size > maxSize) maxSize = fType.size
-                    }
+                val fields = (1..layout.length()).map { i ->
+                    val entry = layout.get(i).checktable()
+                    entry.get(1).checkjstring() to declarations.resolve(entry.get(2).checkjstring())
                 }
-
-                val structSize = if (isUnion) maxSize else offset
-                typeRegistry[name] = CType(name, structSize, Pointer::class.java, fields, isPacked = isPacked, isUnion = isUnion)
+                declarations.define(name, fields, config.get("packed").toboolean(), config.get("union").toboolean())
                 return valueOf(name)
             }
 
@@ -318,96 +112,36 @@ class FFILib : LuaTable() {
 
             for (stmt in statements) {
                 if (stmt.isEmpty()) continue
-                parseSingleCDef(stmt)
+                declarations.parse(stmt)
             }
             return NIL
         }
     }
 
-    private fun parseSingleCDef(stmt: String): CType? {
-        val trimmed = stmt.trim()
-        log("Parsing statement: $trimmed")
-
-        // 1. Парсинг функций: "void* malloc(size_t size)"
-        // Группы: 1 - тип возврата, 2 - имя, 3 - аргументы
-        val funcRegex = Regex("""([\w\s\*]+)\s+(\w+)\s*\(([^)]*)\)""")
-        val funcMatch = funcRegex.find(trimmed)
-        if (funcMatch != null) {
-            val retTypeRaw = funcMatch.groupValues[1].trim()
-            val funcName = funcMatch.groupValues[2].trim()
-            val argsStr = funcMatch.groupValues[3].trim()
-
-            // Определяем тип возврата (учитываем звездочку для указателей)
-            val retTypeName = retTypeRaw.replace("*", "").trim()
-            val isPointer = retTypeRaw.contains("*")
-            val retType = if (isPointer) typeRegistry["ptr"]!! else (typeRegistry[retTypeName] ?: typeRegistry["ptr"]!!)
-
-            val argTypes = mutableListOf<CType>()
-            if (argsStr.isNotEmpty() && argsStr != "void") {
-                argsStr.split(",").forEach { arg ->
-                    val parts = arg.trim().split(Regex("\\s+"))
-                    val typePart = parts[0].replace("*", "").trim()
-                    argTypes.add(typeRegistry[typePart] ?: typeRegistry["ptr"]!!)
-                }
-            }
-
-            functionRegistry[funcName] = CFunctionSignature(funcName, retType, argTypes)
-            log("Registered function: $funcName (returns ${retType.name})")
-            return null
-        }
-
-        // 2. Парсинг структур (упрощенный для блока)
-        if (trimmed.startsWith("struct") || trimmed.startsWith("union")) {
-            val structRegex = Regex("""(struct|union)\s+(\w+)\s*\{([\s\S]*)\}""")
-            val match = structRegex.find(trimmed)
-            if (match != null) {
-                val kind = match.groupValues[1]
-                val name = match.groupValues[2]
-                val body = match.groupValues[3]
-                val type = parseStructBody(name, body, trimmed.contains("packed"), kind == "union")
-                typeRegistry[name] = type
-                return type
-            }
-        }
-
-        // 3. Typedef
-        if (trimmed.startsWith("typedef")) {
-            val parts = trimmed.split(Regex("\\s+"))
-            if (parts.size >= 3) {
-                val baseName = parts[1].replace("*", "").trim()
-                val newName = parts[2].trim()
-                val baseType = typeRegistry[baseName] ?: typeRegistry["ptr"]!!
-                typeRegistry[newName] = baseType.copy(name = newName)
-                return typeRegistry[newName]
-            }
-        }
-
-        return null
-    }
-
     inner class NewFunction : TwoArgFunction() {
         override fun call(typeArg: LuaValue, count: LuaValue): LuaValue {
             val typeName = typeArg.checkjstring()
-            var cType = typeRegistry[typeName] ?: typeOfRegistry[typeName] ?: return error("FFI: Type $typeName not found")
+            val cType = typeRegistry[typeName] ?: return error("FFI: Type $typeName not found")
             
             val n = if (count.isnil()) 1 else count.checkint()
 
+            if (n <= 0 || cType.size == 0) return error("FFI: invalid allocation size")
             val mem = Memory(cType.size.toLong() * n)
             mem.clear()
-            return CData(mem as Pointer, cType, this@FFILib)
+            return CData(mem, cType, this@FFILib)
         }
     }
 
     inner class CastFunction : TwoArgFunction() {
         override fun call(typeArg: LuaValue, ptr: LuaValue): LuaValue {
             val typeName = typeArg.checkjstring()
-            val cType = typeRegistry.get(typeName) ?: typeOfRegistry.get(typeName) ?: return error("FFI: Type $typeName not found")
+            val cType = typeRegistry[typeName] ?: return error("FFI: Type $typeName not found")
 
             val p: Pointer = when (ptr) {
                 is CData -> ptr.peer
                 is LuaNumber -> Pointer(ptr.tolong())
                 is LuaUserdata -> ptr.touserdata() as Pointer
-                else -> Pointer.NULL
+                else -> return error("FFI: expected a pointer or address")
             }
             return CData(p, cType, this@FFILib)
         }
@@ -613,7 +347,6 @@ class FFILib : LuaTable() {
                 else -> null
             } ?: return NIL
             
-            typeOfRegistry[cType.name] = cType
             return LuaCType(cType, this@FFILib)
         }
     }
@@ -639,7 +372,7 @@ class FFILib : LuaTable() {
             return when (key.tojstring()) {
                 "size" -> valueOf(cType.size)
                 "name" -> valueOf(cType.name)
-                "alignment" -> valueOf(if (cType.alignment > 0) cType.alignment else cType.size)
+                "alignment" -> valueOf(cType.alignment)
                 else -> super.get(key)
             }
         }
@@ -653,104 +386,83 @@ class FFILib : LuaTable() {
         override fun type(): Int = TUSERDATA
         override fun typename(): String = "cdata"
 
+        private fun indexedOffset(index: Int): Long {
+            val element = cType.element ?: cType
+            if (index < 0 || (cType.element != null && index >= cType.size / element.size)) {
+                error("Array index out of bounds")
+            }
+            return index.toLong() * element.size
+        }
+
         override fun get(key: LuaValue): LuaValue {
-            if (key.isint()) {
-                val index = key.toint()
-                val offset = (index * cType.size).toLong()
-                if (cType.arraySize in 1..index) {
-                    return error("Array index out of bounds")
-                }
-                val sub = peer.getPointer(offset)
-                if (sub != null) {
-                    val pointedType = if (cType.fields != null) cType else cType.copy(name = "${cType.name}*")
-                    return CData(sub, pointedType, ffi)
-                }
-                return getValueAt(peer, offset, cType)
-            }
-
+            if (key.isint()) return getValueAt(indexedOffset(key.toint()), cType.element ?: cType)
             val field = cType.fields?.get(key.tojstring())
-            if (field != null) {
-                if (field.type.arraySize > 0) {
-                    val arrayPtr = peer.share(field.offset.toLong())
-                    return CData(arrayPtr, field.type, ffi)
-                }
-                return getValueAt(peer, field.offset.toLong(), field.type)
-            }
-
-            val mt = ffi.metatypeRegistry[cType.name]
-            if (mt != null) {
-                val mtKey = mt.get(key)
-                if (!mtKey.isnil()) return mtKey
-            }
-
-            return super.get(key)
+            if (field != null) return getValueAt(field.offset.toLong(), field.type)
+            val method = ffi.metatypeRegistry[cType.name]?.get(key)
+            return if (method != null && !method.isnil()) method else super.get(key)
         }
 
         override fun set(key: LuaValue, value: LuaValue) {
             if (key.isint()) {
-                setValueAt(peer, (key.toint() * cType.size).toLong(), cType, value)
+                setValueAt(indexedOffset(key.toint()), cType.element ?: cType, value)
             } else {
-                val field = cType.fields?.get(key.tojstring())
-                if (field != null) setValueAt(peer, field.offset.toLong(), field.type, value)
+                val field = cType.fields?.get(key.tojstring()) ?: return
+                setValueAt(field.offset.toLong(), field.type, value)
             }
         }
 
         override fun add(value: LuaValue): LuaValue {
-            return CData(peer.share(value.checklong() * cType.size), cType, ffi)
+            val element = cType.element ?: cType
+            return CData(peer.share(value.checklong() * element.size), element, ffi)
         }
 
-        override fun tojstring(): String {
-            return if (peer == Pointer.NULL) "NULL" else peer.toString()
+        override fun tojstring(): String = peer.toString()
+
+        private fun getValueAt(offset: Long, t: CType): LuaValue = when (t.layout) {
+            ValueLayout.ADDRESS -> peer.getPointer(offset)?.let { CData(it, t, ffi) } ?: NIL
+            ValueLayout.JAVA_BOOLEAN -> valueOf(peer.getByte(offset).toInt() != 0)
+            ValueLayout.JAVA_BYTE -> ffi.number(t, peer.getByte(offset))
+            ValueLayout.JAVA_SHORT -> ffi.number(t, peer.getShort(offset))
+            ValueLayout.JAVA_INT -> ffi.number(t, peer.getInt(offset))
+            ValueLayout.JAVA_LONG -> ffi.number(t, peer.getLong(offset))
+            ValueLayout.JAVA_FLOAT -> valueOf(peer.getFloat(offset).toDouble())
+            ValueLayout.JAVA_DOUBLE -> valueOf(peer.getDouble(offset))
+            else -> CData(peer.share(offset, t.size.toLong()), t, ffi)
         }
 
-        private fun getValueAt(p: Pointer, offset: Long, t: CType): LuaValue {
-            if (t.isEnum && t.enumValues != null) {
-                val intVal = p.getInt(offset)
-                for ((name, value) in t.enumValues) {
-                    if (value == intVal) return valueOf(name)
-                }
-                return valueOf(intVal)
-            }
-
-            return when (t.name) {
-                "int" -> valueOf(p.getInt(offset))
-                "long" -> valueOf(p.getLong(offset).toDouble())
-                "float" -> valueOf(p.getFloat(offset).toDouble())
-                "double" -> valueOf(p.getDouble(offset))
-                "char" -> valueOf(p.getByte(offset).toInt())
-                "bool" -> valueOf(p.getByte(offset).toInt() != 0)
+        private fun setValueAt(offset: Long, t: CType, v: LuaValue) {
+            when (t.layout) {
+                ValueLayout.ADDRESS -> peer.setPointer(offset, when {
+                    v.isnil() -> null
+                    v is CData -> v.peer
+                    else -> throw LuaError("Expected cdata or nil")
+                })
+                ValueLayout.JAVA_BOOLEAN -> peer.setByte(offset, if (v.checkboolean()) 1 else 0)
+                ValueLayout.JAVA_BYTE -> peer.setByte(offset, v.checkint().toByte())
+                ValueLayout.JAVA_SHORT -> peer.setShort(offset, v.checkint().toShort())
+                ValueLayout.JAVA_INT -> peer.setInt(offset, v.checklong().toInt())
+                ValueLayout.JAVA_LONG -> peer.setLong(offset, v.checklong())
+                ValueLayout.JAVA_FLOAT -> peer.setFloat(offset, v.checkdouble().toFloat())
+                ValueLayout.JAVA_DOUBLE -> peer.setDouble(offset, v.checkdouble())
                 else -> {
-                    if (t.fields != null) CData(p.share(offset), t, ffi)
-                    else {
-                        val sub = p.getPointer(offset)
-                        if (sub == null || sub == Pointer.NULL) NIL
-                        else {
-                            val pointedType = t.copy(name = "${t.name}*")
-                            CData(sub, pointedType, ffi)
-                        }
+                    if (v !is CData || v.cType !== t) {
+                        error("Expected ${t.name} cdata")
+                        return
                     }
+                    peer.write(offset, v.peer.getByteArray(0, t.size), 0, t.size)
                 }
             }
         }
+    }
 
-        private fun setValueAt(p: Pointer, offset: Long, t: CType, v: LuaValue) {
-            if (t.isEnum) {
-                val enumVal = if (v.isstring()) {
-                    t.enumValues?.get(v.tojstring()) ?: v.checkint()
-                } else v.checkint()
-                p.setInt(offset, enumVal)
-                return
-            }
-
-            when (t.name) {
-                "int" -> p.setInt(offset, v.checkint())
-                "long" -> p.setLong(offset, v.checklong())
-                "float" -> p.setFloat(offset, v.checkdouble().toFloat())
-                "double" -> p.setDouble(offset, v.checkdouble())
-                "char" -> p.setByte(offset, v.checkint().toByte())
-                "bool" -> p.setByte(offset, if (v.checkboolean()) 1.toByte() else 0.toByte())
-            }
-        }
+    private fun number(type: CType, n: Number): LuaValue {
+        if (type.unsigned) return valueOf(when (n) {
+            is Byte -> n.toUByte().toDouble()
+            is Short -> n.toUShort().toDouble()
+            is Int -> n.toUInt().toDouble()
+            else -> n.toLong().toULong().toDouble()
+        })
+        return if (n is Int || n is Short || n is Byte) valueOf(n.toInt()) else valueOf(n.toDouble())
     }
 
     inner class SizeOfFunction : OneArgFunction() {
@@ -788,61 +500,102 @@ class FFILib : LuaTable() {
     inner class NativeLibWrapper(val lib: NativeLibrary, val libName: String) : LuaTable() {
         override fun get(key: LuaValue): LuaValue {
             val name = key.tojstring()
-            val sig = functionRegistry[name]
 
             return try {
                 val func = lib.getFunction(name)
-                NativeFunction(func, this@FFILib, sig)
+                NativeFunction(func)
             } catch (e: Exception) {
                 super.get(key)
             }
         }
     }
 
-    inner class NativeFunction(
-        val jnaFunc: JnaFunction,
-        val ffi: FFILib,
-        val signature: CFunctionSignature? = null
-    ) : VarArgFunction() {
-
+    inner class NativeFunction(val jnaFunc: JnaFunction) : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val jnaArgs = arrayOfNulls<Any>(args.narg())
-            for (i in 1..args.narg()) {
-                val v = args.arg(i)
-                // Конвертация Lua -> Java (улучшенная)
-                jnaArgs[i-1] = when (v) {
+            val sig = declarations.functions[jnaFunc.name]
+            return try {
+                if (sig == null) return undeclared(args)
+                val count = args.narg()
+                val fixed = sig.argTypes.size
+                require(count == fixed || (sig.variadic && count > fixed)) {
+                    "Expected ${if (sig.variadic) "at least " else ""}$fixed arguments, got $count"
+                }
+                val extra = (fixed until count).map { infer(args.arg(it + 1)) }
+                val handle = sig.handle(extra)
+                Arena.ofConfined().use { arena ->
+                    val inputs = ArrayList<Any>(count + 2)
+                    inputs.add(MemorySegment.ofAddress(Pointer.nativeValue(jnaFunc)))
+                    val ret = sig.returnType
+                    if (ret.fields != null) inputs.add(arena)
+                    for (i in 0 until count) {
+                        val type = if (i < fixed) sig.argTypes[i] else extra[i - fixed]
+                        inputs.add(argument(arena, type, args.arg(i + 1), i + 1))
+                    }
+                    val result = handle.invokeWithArguments(inputs)
+                    when {
+                        result == null -> NIL
+                        result is Boolean -> valueOf(result)
+                        result is Number -> number(ret, result)
+                        result is MemorySegment && ret.fields != null -> {
+                            // A return buffer belongs to this call. Lua must own its copy.
+                            val memory = Memory(ret.size.toLong())
+                            memory.write(0, result.toArray(ValueLayout.JAVA_BYTE), 0, ret.size)
+                            CData(memory, ret, this@FFILib)
+                        }
+                        result is MemorySegment && result.address() != 0L ->
+                            CData(Pointer(result.address()), ret, this@FFILib)
+                        else -> NIL
+                    }
+                }
+            } catch (e: Exception) {
+                error("FFI Call Error [${jnaFunc.name}]: ${e.message}")
+            } finally {
+                // Raw addresses passed to the linker do not retain their JNA Memory.
+                Reference.reachabilityFence(args)
+            }
+        }
+
+        private fun infer(value: LuaValue): CType = when {
+            value is CData && value.cType.fields != null -> value.cType
+            value is CData || value is LuaString || value.isnil() -> typeRegistry.getValue("ptr")
+            value.isboolean() || value.isint() -> typeRegistry.getValue("int")
+            value is LuaNumber -> typeRegistry.getValue("double")
+            else -> throw LuaError("Unsupported variadic argument")
+        }
+
+        private fun argument(arena: Arena, type: CType, v: LuaValue, index: Int): Any = when (type.layout) {
+            ValueLayout.ADDRESS -> when {
+                v.isnil() -> MemorySegment.NULL
+                v is CData -> MemorySegment.ofAddress(Pointer.nativeValue(v.peer))
+                v is LuaString -> arena.allocateFrom(v.tojstring())
+                v is LuaNumber -> MemorySegment.ofAddress(v.checklong())
+                else -> throw LuaError("Expected pointer for argument $index")
+            }
+            ValueLayout.JAVA_BOOLEAN -> if (v.isboolean()) v.checkboolean() else v.checkint() != 0
+            ValueLayout.JAVA_BYTE -> v.checkint().toByte()
+            ValueLayout.JAVA_SHORT -> v.checkint().toShort()
+            ValueLayout.JAVA_INT -> if (v.isboolean()) (if (v.toboolean()) 1 else 0) else v.checklong().toInt()
+            ValueLayout.JAVA_LONG -> v.checklong()
+            ValueLayout.JAVA_FLOAT -> v.checkdouble().toFloat()
+            ValueLayout.JAVA_DOUBLE -> v.checkdouble()
+            else -> {
+                require(v is CData && v.cType === type) { "Expected ${type.name} cdata for argument $index" }
+                arena.allocate(type.callLayout()).copyFrom(MemorySegment.ofArray(v.peer.getByteArray(0, type.size)))
+            }
+        }
+
+        // Without a prototype preserve the legacy JNA pointer ABI.
+        private fun undeclared(args: Varargs): LuaValue {
+            val values = Array<Any?>(args.narg()) { i ->
+                when (val v = args.arg(i + 1)) {
                     is CData -> v.peer
                     is LuaNumber -> if (v.isint()) v.toint() else v.todouble()
                     is LuaString -> v.tojstring()
                     else -> null
                 }
             }
-
-            // Определяем класс возвращаемого значения на основе сигнатуры
-            val returnClass = signature?.returnType?.nativeClass ?: Pointer::class.java
-
-            return try {
-                val result = jnaFunc.invoke(returnClass, jnaArgs)
-
-                // Конвертация Java -> Lua на основе типа (Пункт 2)
-                when {
-                    result == null -> NIL
-                    signature?.returnType?.name == "void" -> NIL
-                    result is Int -> valueOf(result)
-                    result is Long -> valueOf(result.toDouble())
-                    result is Float -> valueOf(result.toDouble())
-                    result is Double -> valueOf(result)
-                    result is Boolean -> valueOf(result)
-                    result is String -> valueOf(result)
-                    result is Pointer -> {
-                        if (result == Pointer.NULL) NIL
-                        else CData(result, signature?.returnType ?: typeRegistry["ptr"]!!, ffi)
-                    }
-                    else -> NIL
-                }
-            } catch (e: Exception) {
-                error("FFI Call Error [${jnaFunc.name}]: ${e.message}")
-            }
+            val result = jnaFunc.invokePointer(values) ?: return NIL
+            return CData(result, typeRegistry.getValue("ptr"), this@FFILib)
         }
     }
 
@@ -855,8 +608,8 @@ class FFILib : LuaTable() {
     }
 
     fun disposeLoadedLibraries() {
-        loadedLibraries.forEach { it.value.dispose() }
+        loadedLibraries.forEach { it.value.close() }
         loadedLibraries.clear()
-        functionRegistry.clear()
+        declarations.functions.clear()
     }
 }
