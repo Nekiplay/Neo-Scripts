@@ -540,8 +540,8 @@ public final class LuaPostEffects {
     }
 
     public static void selectBlocks(LuaValue source, Map<String, String> images, CameraRenderState camera, Set<Block> blocks,
-                                    int radius, boolean separate, OutlineDepth depth, BiPredicate<BlockState, BlockPos> condition) throws IOException {
-        var selection = new BlockMask(camera, blocks, radius, separate, condition);
+                                    int radius, boolean separate, boolean model, OutlineDepth depth, BiPredicate<BlockState, BlockPos> condition) throws IOException {
+        var selection = new BlockMask(camera, blocks, radius, separate, model, condition);
         use("block_outline", source, images);
         blockMask = selection;
         blockDepth = depth;
@@ -764,7 +764,7 @@ public final class LuaPostEffects {
         if (blockMask != null && !blockMask.empty()) {
             if (!blockDepthReady) clearSilhouette();
             var pipeline = blockDepth.blockPipeline();
-            blockMask.draw(mesh -> drawMaskMesh(mesh, whiteTexture(), pipeline));
+            blockMask.draw((mesh, atlas) -> drawMaskMesh(mesh, atlas != null ? atlas : whiteTexture(), pipeline));
             compositeSilhouette(blockProgram);
         }
         if (hasMask && outline != null) drawPass(outline, mask);

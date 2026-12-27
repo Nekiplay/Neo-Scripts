@@ -5,10 +5,15 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
-import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.builders.UVPair;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -16,17 +21,22 @@ import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 
 final class BlockMask {
-    private record Part(AABB box, int marker) {}
+    private record Part(float x, float y, float z, int marker, List<BakedQuad> quads) {}
+    private static final Direction[] DIRECTIONS = Direction.values();
+    private final Map<Identifier, List<Part>> models = new HashMap<>();
     private final List<Part> boxes = new ArrayList<>();
     private static final int BATCH_SIZE = 2048;
     private final Matrix4f view;
 
-    BlockMask(CameraRenderState camera, Set<Block> blocks, int radius, boolean separate, BiPredicate<BlockState, BlockPos> condition) {
+    BlockMask(CameraRenderState camera, Set<Block> blocks, int radius, boolean separate, boolean model, BiPredicate<BlockState, BlockPos> condition) {
         view = new Matrix4f(camera.viewRotationMatrix);
         var level = Minecraft.getInstance().level;
         if (level == null) return;
@@ -40,6 +50,9 @@ final class BlockMask {
         int y1 = (int)Math.min((long)center.getY() + radius, level.getMaxSectionY() * 16L + 15);
         double radiusSquared = (double)radius * radius;
         int nextId = 0;
+        var random = RandomSource.create();
+        var parts = new ArrayList<BlockStateModelPart>();
+        var modelSet = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
             for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
                 var chunk = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
@@ -57,44 +70,80 @@ final class BlockMask {
                         if (!blocks.contains(state.getBlock())) continue;
                         var pos = new BlockPos(x, y, z);
                         if (pos.distSqr(center) > radiusSquared || !condition.test(state, pos)) continue;
-                        var shape = state.getShape(level, pos);
+
                         // Give every part of one block the same opaque 24-bit label.
                         int marker = separate ? 0xff000000 | (++nextId & 0xffffff) : -1;
-                        shape.forAllBoxes((a,b,c,d,e,f) -> boxes.add(new Part(new AABB(a,b,c,d,e,f)
-                                .move(pos.getX()-eye.x, pos.getY()-eye.y, pos.getZ()-eye.z), marker)));
+                        double dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
+                        if (model) {
+                            parts.clear();
+                            random.setSeed(state.getSeed(pos));
+                            modelSet.get(state).collectParts(random, parts);
+                            var offset = state.getOffset(pos);
+                            float ox = (float)(dx + offset.x), oy = (float)(dy + offset.y), oz = (float)(dz + offset.z);
+                            // Include both unculled and directional faces, even behind terrain.
+                            boolean found = false;
+                            for (var part : parts) {
+                                found |= addQuads(part.getQuads(null), ox, oy, oz, marker);
+                                for (var face : DIRECTIONS)
+                                    found |= addQuads(part.getQuads(face), ox, oy, oz, marker);
+                            }
+                            if (found) continue;
+                        }
+                        boxes.add(new Part((float)dx, (float)dy, (float)dz, marker, null));
                     }
                 }
             }
         }
     }
 
-    boolean empty() { return boxes.isEmpty(); }
+    private boolean addQuads(List<BakedQuad> quads, float x, float y, float z, int marker) {
+        if (quads.isEmpty()) return false;
+        var atlas = quads.getFirst().materialInfo().sprite().atlasLocation();
+        models.computeIfAbsent(atlas, ignored -> new ArrayList<>()).add(new Part(x, y, z, marker, quads));
+        return true;
+    }
+
+    boolean empty() { return boxes.isEmpty() && models.isEmpty(); }
 
     // Corner bits select max X, Y and Z respectively. The mask pipeline disables culling.
     private static final int[] FACES = {
         0,1,3,2, 4,5,7,6, 0,1,5,4, 2,3,7,6, 0,2,6,4, 1,3,7,5
     };
 
-    void draw(Consumer<MeshData> submit) {
+    void draw(BiConsumer<MeshData, Identifier> submit) {
+        models.forEach((atlas, parts) -> draw(parts, atlas, submit));
+        if (!boxes.isEmpty()) draw(boxes, null, submit);
+    }
+
+    private void draw(List<Part> parts, Identifier atlas, BiConsumer<MeshData, Identifier> submit) {
         // Keep the same depth and color targets across batches.
         try (var bytes = new ByteBufferBuilder(16384)) {
-            for (int start = 0; start < boxes.size(); start += BATCH_SIZE) {
+            for (int start = 0; start < parts.size(); start += BATCH_SIZE) {
                 var out = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-                int end = Math.min(start + BATCH_SIZE, boxes.size());
-                for (int i = start; i < end; i++) emit(out, boxes.get(i));
+                int end = Math.min(start + BATCH_SIZE, parts.size());
+                for (int i = start; i < end; i++) emit(out, parts.get(i));
                 try (var mesh = out.buildOrThrow()) {
-                    submit.accept(mesh);
+                    submit.accept(mesh, atlas);
                 }
             }
         }
     }
 
     private void emit(BufferBuilder out, Part part) {
-        var box = part.box();
-        for (int i : FACES) {
-            out.addVertex(view, (float)((i & 1) == 0 ? box.minX : box.maxX),
-                    (float)((i & 2) == 0 ? box.minY : box.maxY),
-                    (float)((i & 4) == 0 ? box.minZ : box.maxZ)).setUv(0.5f, 0.5f).setColor(part.marker());
+        if (part.quads() == null) {
+            for (int i : FACES) {
+                out.addVertex(view, part.x() + (i & 1), part.y() + ((i >> 1) & 1), part.z() + ((i >> 2) & 1))
+                        .setUv(0.5f, 0.5f).setColor(part.marker());
+            }
+            return;
+        }
+        for (var quad : part.quads()) {
+            for (int i = 0; i < 4; i++) {
+                var p = quad.position(i);
+                long uv = quad.packedUV(i);
+                out.addVertex(view, part.x() + p.x(), part.y() + p.y(), part.z() + p.z())
+                        .setUv(UVPair.unpackU(uv), UVPair.unpackV(uv)).setColor(part.marker());
+            }
         }
     }
 }

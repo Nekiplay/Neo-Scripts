@@ -185,9 +185,10 @@ void main() {
                                 val radius = options.get("radius").optint(16)
                                 require(radius > 0) { "Expected a positive block radius" }
                                 val separate = options.get("separate").optboolean(false)
+                                val model = options.get("model").optboolean(true)
                                 require(condition.isnil() || condition.isfunction()) { "Expected a block condition" }
                                 val camera = (context as PrimitiveCollectorImpl).worldState().cameraRenderState
-                                LuaPostEffects.selectBlocks(source, images, camera, blocks, radius, separate, depth) { state, pos ->
+                                LuaPostEffects.selectBlocks(source, images, camera, blocks, radius, separate, model, depth) { state, pos ->
                                     condition.isnil() || condition.call(LuaBlockState(state), LuaBlockPos(pos)).toboolean()
                                 }
                             }
