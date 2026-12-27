@@ -81,6 +81,8 @@ end
 ctx.renderShader("mob_outline", fragment, colorAndThickness)
 ```
 
+В [hand_items_outline.lua](hand_items_outline.lua) для `held_outline` используются два фрагментных шейдера. Параметр `prepass` читает маску из `InSampler`. Шейдер `source` получает результат первого прохода в `InSampler` и исходную маску в `SceneSampler`. Оба шейдера задаются строками GLSL или путями к файлам. Ширину обводки задаёт переменная `outlineWidth` в Lua.
+
 Например, [conditional_held_outline.lua](conditional_held_outline.lua) ограничивает голубой контур
 алмазом в основной руке, а [mob_health_outline.lua](mob_health_outline.lua) меняет цвет и толщину
 контура по здоровью моба.

@@ -111,6 +111,8 @@ public final class LuaPostEffects {
     private static GpuBuffer uiParams;
     private static final ByteBuffer UI_PARAMS_BYTES = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder());
     private static Program held;
+    private static Program heldPrepass;
+    private static TextureTarget heldIntermediate;
     private static Program armOutline;
     private static Program combined;
     private static boolean armCaptured;
@@ -136,6 +138,7 @@ public final class LuaPostEffects {
         ui = null;
         uiEffects.clear();
         held = null;
+        heldPrepass = null;
         armOutline = null;
         combined = null;
         armCaptured = false;
@@ -167,8 +170,8 @@ public final class LuaPostEffects {
         }
         String target = key.target();
         boolean depth = target.equals("world");
-        boolean scene = target.equals("2d") || target.equals("2d_effect");
-        boolean params = scene;
+        boolean params = target.equals("2d") || target.equals("2d_effect");
+        boolean scene = params || target.equals("held_composite");
         boolean blend = target.equals("2d_effect") || target.equals("2d_blend");
         var id = Identifier.fromNamespaceAndPath("neoscripts", "post/lua_" + serial++);
         // #if MC_26_2
@@ -210,6 +213,10 @@ public final class LuaPostEffects {
 
     private static void precompile(LuaShaderStages key, Program program) {
         if (program.compute != null) return;
+        // #if MC_26_3
+        //| // The compiled pipeline belongs to Program until close(), across render callbacks.
+        //| if (compiledPrograms.containsKey(program)) return;
+        // #endif
         // #if MC_26_2
         var manager = Minecraft.getInstance().getShaderManager();
         // #endif
@@ -271,9 +278,20 @@ public final class LuaPostEffects {
         else if (stage.equals("block_outline")) blockProgram = program;
         else if (stage.equals("hand_item_outline")) combined = program;
         else if (stage.equals("hand_outline")) armOutline = program;
-        else if (stage.equals("held_outline")) held = program;
+        else if (stage.equals("held_outline")) {
+            heldPrepass = null;
+            held = program;
+        }
         else if (WorldShaders.isSurface(stage)) surfaces.put(stage, program);
         else outline = program;
+    }
+
+    public static void useHeldPasses(LuaValue prepass, LuaValue source, Map<String, String> images) throws IOException {
+        var first = compile("held_prepass", prepass, Map.of());
+        var second = compile("held_composite", source, images);
+        if (!second.images.isEmpty()) imagesByProgram.put(second.program, second.images);
+        heldPrepass = first.program;
+        held = second.program;
     }
 
     static void resetSurface(String stage) { surfaces.remove(stage); }
@@ -401,7 +419,17 @@ public final class LuaPostEffects {
         for (var layer : handLayers) drawLayer(layer);
         handLayers.clear();
         drawSpecialHandMeshes();
-        compositeSilhouette(held);
+        if (heldPrepass == null) {
+            compositeSilhouette(held);
+        } else {
+            var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+            heldIntermediate = ensureColorTarget(heldIntermediate, "Lua held prepass", main.width, main.height);
+            prepareScratch(main.width, main.height);
+            var encoder = RenderSystem.getDevice().createCommandEncoder();
+            renderInto(encoder, heldPrepass, silhouetteMask, heldIntermediate, null, null, null, true);
+            renderInto(encoder, held, heldIntermediate, scratch, silhouetteMask, imagesByProgram.get(held), null, true);
+            scratch.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
+        }
     }
 
     // Capture while the player model still has the pose and sleeve visibility of this arm.
@@ -614,7 +642,7 @@ public final class LuaPostEffects {
         return result;
     }
 
-    private static TextureTarget ensureUiTarget(TextureTarget target, String label, int width, int height) {
+    private static TextureTarget ensureColorTarget(TextureTarget target, String label, int width, int height) {
         LuaNativeStages.allocatingStorage = true;
         try {
             // #if MC_26_2
@@ -630,8 +658,8 @@ public final class LuaPostEffects {
     }
 
     public static TextureTarget prepare2D(int width, int height) {
-        uiCanvas = ensureUiTarget(uiCanvas, "Lua 2D layer", width, height);
-        uiLayer = ensureUiTarget(uiLayer, "Lua 2D input", width, height);
+        uiCanvas = ensureColorTarget(uiCanvas, "Lua 2D layer", width, height);
+        uiLayer = ensureColorTarget(uiLayer, "Lua 2D input", width, height);
         return uiCanvas;
     }
 
@@ -656,12 +684,12 @@ public final class LuaPostEffects {
             }
             TextureTarget base = uiLayer;
             if (pass != null) {
-                uiResolved = ensureUiTarget(uiResolved, "Lua 2D base", main.width, main.height);
+                uiResolved = ensureColorTarget(uiResolved, "Lua 2D base", main.width, main.height);
                 renderInto(encoder, pass.program, uiLayer, uiResolved, main, pass.images,
                         uniformData(fullRect, 0f, pass.params, pass.color), true);
                 base = uiResolved;
             }
-            uiComposite = ensureUiTarget(uiComposite, "Lua 2D composite", main.width, main.height);
+            uiComposite = ensureColorTarget(uiComposite, "Lua 2D composite", main.width, main.height);
             encoder.clearColorTexture(uiComposite.getColorTexture(), new Vector4f(0.0f));
             for (var effect : effects) if (effect.under)
                 renderEffect(encoder, effect, base, uiComposite, main);
@@ -810,6 +838,8 @@ public final class LuaPostEffects {
         scratch = null;
         if (silhouetteMask != null) silhouetteMask.destroyBuffers();
         silhouetteMask = null;
+        if (heldIntermediate != null) heldIntermediate.destroyBuffers();
+        heldIntermediate = null;
         if (uiCanvas != null) uiCanvas.destroyBuffers();
         uiCanvas = null;
         if (uiLayer != null) uiLayer.destroyBuffers();

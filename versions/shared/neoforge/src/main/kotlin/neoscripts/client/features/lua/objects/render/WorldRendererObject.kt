@@ -140,6 +140,12 @@ void main() {
                             "Put all renderShader options in the source table"
                         }
                         val input = request?.rawget("source") ?: second
+                        val prepass = request?.rawget("prepass") ?: NIL
+                        if (!prepass.isnil()) {
+                            require(stage == "held_outline" && prepass.type() == LuaValue.TSTRING && input.type() == LuaValue.TSTRING) {
+                                "prepass requires held_outline and two fragment shader strings"
+                            }
+                        }
                         val option = args.arg(first + 2)
                         val depthOption = request?.rawget("depth")
                             ?: if (stage == "block_outline" && option.istable()) option.rawget("depth") else NIL
@@ -202,7 +208,12 @@ void main() {
                                 val main = mask(hands.`neo$mainHand`(), "main")
                                 val off = mask(hands.`neo$offHand`(), "off")
                                 if (main != 0 || off != 0) {
-                                    LuaPostEffects.use(stage, source, images)
+                                    if (prepass.isnil()) {
+                                        LuaPostEffects.use(stage, source, images)
+                                    } else {
+                                        require("SceneSampler" !in images) { "SceneSampler is the original held mask" }
+                                        LuaPostEffects.useHeldPasses(requestAssets?.shaderSource(prepass) ?: prepass, source, images)
+                                    }
                                     LuaPostEffects.selectHands(main, off)
                                 }
                             }
