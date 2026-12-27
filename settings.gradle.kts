@@ -19,9 +19,16 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
 }
 
-// -PneoforgeOnly keeps the Fabric project out of the configuration when its
-// Maven repositories are unreachable (useful while working on the NeoForge port).
-if (!providers.gradleProperty("neoforgeOnly").isPresent) {
-    include("fabric")
+val loaders = if (providers.gradleProperty("neoforgeOnly").isPresent) listOf("neoforge")
+              else listOf("fabric", "neoforge")
+for (mc in listOf("26.2", "26.3")) {
+    for (loader in loaders) {
+        // Preserve the original single-loader task names for 26.2.
+        val module = if (mc == "26.2") loader else loader + mc.replace(".", "")
+        include(module)
+        project(":$module").apply {
+            projectDir = file("versions/$mc/$loader")
+            buildFileName = "../../shared/$loader/build.gradle.kts"
+        }
+    }
 }
-include("neoforge")

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${mod_version}",
+  "name": "${mod_name}",
+  "description": "${mod_description}",
+  "authors": [
+    "Neki_play",
+    "smarrtie",
+    "KreedMan"
+  ],
+  "contact": {
+    "homepage": "https://github.com/Nekiplay/Neo-Scripts",
+    "issues": "https://github.com/Nekiplay/Neo-Scripts/issues",
+    "sources": "https://github.com/Nekiplay/Neo-Scripts"
+  },
+  "license": "${mod_license}",
+  "icon": "assets/neoscripts/logo.png",
+  "environment": "*",
+  "entrypoints": {
+    "client": [
+      {
+        "value": "com.nekiplay.neoscripts.ClientMain",
+        "adapter": "kotlin"
+      }
+    ],
+    "main": [
+      {
+        "value": "com.nekiplay.neoscripts.ServerMain",
+        "adapter": "kotlin"
+      }
+    ]
+  },
+  "mixins": [
+    "mixins.neoscripts.json"
+  ],
+  "depends": {
+    "fabricloader": ">=${fabric_loader_version}",
+    "fabric-api": ">=${fabric_api_version}",
+    "fabric-language-kotlin": ">=1.13.8+kotlin.2.3.0",
+    "java": ">=25",
+    "minecraft": "${minecraft_version}"
+  },
+  "accessWidener": "neoscripts.classtweaker"
+}

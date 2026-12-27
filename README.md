@@ -5,6 +5,18 @@
 	<a href="https://github.com/Nekiplay/Hypixel-Cry/stargazers"><img src="https://badgen.net/github/stars/Nekiplay/Hypixel-Cry" alt="GitHub stars"/></a><br/>
 </div>
 
+# Building Neo Scripts
+
+Use JDK 25. Run `./gradlew build` or `.\gradlew.bat build` on Windows.
+The four mod JARs go to `build/libs_fabric/` and `build/libs_neoforge/`.
+
+| Minecraft | Fabric | NeoForge |
+| --- | --- | --- |
+| 26.2 | `:fabric:build` | `:neoforge:build` |
+| 26.3 | `:fabric263:build` | `:neoforge263:build` |
+
+See [the source layout](versions/README.md) for shared code and version-specific files.
+
 # Features
 ### Commands:
 - /lua - Lua API control on client-side
