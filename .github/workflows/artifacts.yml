@@ -13,7 +13,7 @@ jobs:
           distribution: 'zulu'
       - name: Build
         # Compile one Minecraft target at a time in the Gradle JVM.
-        run: ./gradlew build --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx4g
+        run: ./gradlew build --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx4g
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
