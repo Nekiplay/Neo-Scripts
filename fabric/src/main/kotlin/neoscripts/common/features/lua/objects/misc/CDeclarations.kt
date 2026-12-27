@@ -145,9 +145,18 @@ internal class CDeclarations {
             "Expected a callback prototype such as int(int, ptr)"
         }
         val (ret, args) = match.destructured
-        val sig = signature("callback", ret, args)
-        require(!sig.variadic) { "A callback requires a fixed C prototype, without ..." }
-        return sig
+        return signature("callback", ret, args)
+    }
+
+    fun callbackExtra(raw: String): CType = resolve(normalize(raw)).also {
+        require(it.layout != null) { "Invalid void argument in callback ..." }
+    }
+
+    // C default argument promotions apply only to the unnamed arguments.
+    fun promoted(type: CType): CType = when (type.layout) {
+        ValueLayout.JAVA_FLOAT -> types.getValue("double")
+        ValueLayout.JAVA_BOOLEAN, ValueLayout.JAVA_BYTE, ValueLayout.JAVA_SHORT -> types.getValue("int")
+        else -> type
     }
 
     private fun signature(name: String, ret: String, args: String): CFunctionSignature {

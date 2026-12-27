@@ -1,4 +1,4 @@
-// MSVC: cl /LD fixture.c
+// MSVC: cl /std:c17 /LD fixture.c
 // Linux: cc -shared -fPIC fixture.c -o fixture.so
 #include <stdarg.h>
 #include <stdint.h>
@@ -65,3 +65,14 @@ API Point combine(Point (*fn)(Point, Point)) { return fn(initial(), initial()); 
 API int run_zero(int (*fn)(void)) { return fn(); }
 API void notify(void (*fn)(int, int, int, int, int, int)) { fn(1, 2, 3, 4, 5, 6); }
 API Point *forward(Point *(*fn)(Point *), Point *p) { return fn(p); }
+
+API Report variadic_report(Report (*fn)(int, ...), Report old, Point *p) {
+    return fn(9, 1.25f, (int8_t)-7, (uint16_t)60000, (_Bool)1, initial(),
+              old, "hello", p, (void *)0);
+}
+
+API double variadic_scalar(double (*fn)(int, ...)) {
+    return fn(3, 0.125f, 4.5, 5000000000LL);
+}
+
+API int variadic_empty(int (*fn)(int, ...)) { return fn(0); }

@@ -183,14 +183,35 @@ class FFILib : LuaTable() {
         }
     }
 
-    inner class CallbackFunction : TwoArgFunction() {
-        override fun call(proto: LuaValue, func: LuaValue): LuaValue {
+    inner class CallbackFunction : ThreeArgFunction() {
+        private fun extraTypes(sig: CFunctionSignature, types: LuaValue): List<CType> {
+            if (!sig.variadic) {
+                require(types.isnil()) { "Extra types require a trailing ... in the prototype" }
+                return emptyList()
+            }
+            require(types.istable()) { "Provide the types of ... as the third argument, e.g. {'int', 'double'}" }
+            // FFM upcalls have a fixed descriptor. On x64 the promoted arguments
+            // occupy the same input locations in fixed and variadic calls.
+            require(System.getProperty("os.arch").lowercase() in setOf("amd64", "x86_64")) {
+                "Variadic callbacks require x86-64"
+            }
+            val list = types.checktable()
+            return List(list.keys().size) { index ->
+                val item = list.rawget(index + 1)
+                require(item is LuaString) { "Expected a dense list of C types at index ${index + 1}" }
+                declarations.callbackExtra(item.tojstring())
+            }
+        }
+
+        override fun call(proto: LuaValue, func: LuaValue, types: LuaValue): LuaValue {
             val lua = func.checkfunction()
             return try {
                 val sig = declarations.callback(proto.checkjstring())
-                val descriptor = sig.descriptor()
+                val extra = extraTypes(sig, types)
+                val parameters = sig.argTypes + extra
+                val descriptor = sig.descriptor(extra.map(declarations::promoted))
                 val target = NativeCallback { args ->
-                    val values = Array(args.size) { i -> fromNative(sig.argTypes[i], args[i]) }
+                    val values = Array(args.size) { i -> fromNative(parameters[i], args[i]) }
                     val result = lua.invoke(varargsOf(values)).arg1()
                     if (sig.returnType.layout == null) null
                     else toNative(null, sig.returnType, result, "callback result")
@@ -200,7 +221,7 @@ class FFILib : LuaTable() {
                     java.util.function.Function::class.java, "apply",
                     MethodType.methodType(Any::class.java, Any::class.java)
                 ).bindTo(bridge)
-                    .asCollector(Array<Any>::class.java, sig.argTypes.size)
+                    .asCollector(Array<Any>::class.java, parameters.size)
                     .asType(descriptor.toMethodType())
                 val stub = Linker.nativeLinker().upcallStub(handle, descriptor, Arena.ofAuto())
                 CData(CallbackPointer(stub, target), typeRegistry.getValue("ptr"), this@FFILib)
@@ -474,6 +495,7 @@ class FFILib : LuaTable() {
     private fun fromNative(ret: CType, result: Any?): LuaValue = when {
         result == null -> NIL
         result is Boolean -> valueOf(result)
+        result is Int && ret.layout == ValueLayout.JAVA_BOOLEAN -> valueOf(result != 0)
         result is Number -> number(ret, result)
         result is MemorySegment && ret.fields != null -> {
             // Copy both call results and callback arguments before their native scope ends.

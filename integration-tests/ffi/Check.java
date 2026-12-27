@@ -9,6 +9,7 @@ public class Check {
         Globals globals = JsePlatform.standardGlobals();
         globals.get("package").get("loaded").set("ffi", new FFILib());
         globals.set("fixture_path", args[0]);
+        globals.set("fixture_arch", System.getProperty("os.arch"));
         globals.loadfile("integration-tests/ffi/check.lua").call();
     }
 }

@@ -81,6 +81,38 @@ local forward = ffi.callback("Point *(Point *)", function(p) return p end)
 assert(ffi.cast("Point", lib.forward(forward, a)).y == 23)
 assert(lib.forward(forward, nil) == nil)
 assert(not pcall(ffi.callback, "int(int, ...)", function() end))
+assert(not pcall(ffi.callback, "int(int)", function() end, {"double"}))
+assert(not pcall(ffi.callback, "int(int, ...)", function() end, {"void"}))
+assert(not pcall(ffi.callback, "int(int, ...)", function() end, {"Missing"}))
+assert(not pcall(ffi.callback, "int(int, ...)", function() end, {[2]="int"}))
+if fixture_arch == "amd64" or fixture_arch == "x86_64" then
+    ffi.cdef[[
+        Report variadic_report(ptr fn, Report old, Point *p);
+        double variadic_scalar(ptr fn);
+        int variadic_empty(ptr fn);
+    ]]
+    local cb = ffi.callback("Report(int, ...)", function(n, ...)
+        assert(n == select("#", ...))
+        local f, i, u, flag, point, report, text, p, null = ...
+        assert(f == 1.25 and i == -7 and u == 60000 and flag == true)
+        assert(ffi.string(text) == "hello" and null == nil)
+        ffi.cast("Point", p).x = 40
+        report.origin = point
+        report.counts[2] = report.counts[2] + n
+        return report
+    end, {"float", "int8_t", "uint16_t", "bool", "Point", "struct Report",
+          "const char *", "Point *", "ptr"})
+    local r = lib.variadic_report(cb, old, a)
+    assert(a.x == 40 and r.origin.y == 3 and r.counts[2] == 13 and old.counts[2] == 4)
+    local sum = ffi.callback("double(int count, ...)", function(n, x, y, z)
+        assert(n == 3 and z == 5000000000)
+        return x + y
+    end, {"float", "double", "int64_t"})
+    assert(lib.variadic_scalar(sum) == 4.625)
+    assert(lib.variadic_empty(ffi.callback("int(int, ...)", function(n) return n + 12 end, {})) == 12)
+else
+    assert(not pcall(ffi.callback, "int(int, ...)", function() end, {"double"}))
+end
 assert(not pcall(ffi.callback, "void(Missing)", function() end))
 -- Lua errors and invalid return types cannot unwind through native code.
 assert(lib.run_zero(ffi.callback("int()", function() error("expected error") end)) == 0)
