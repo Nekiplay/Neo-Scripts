@@ -13,6 +13,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(KeyboardHandler.class)
 public abstract class KeyboardMixin {
+    @Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)
+    private void neoScriptsCharTyped(long window, net.minecraft.client.input.CharacterEvent input, CallbackInfo ci) {
+        if (!com.nekiplay.neoscripts.client.features.modules.impl.misc.LuaEvents.onCharTyped(input.codepointAsString())) {
+            ci.cancel();
+        }
+    }
+
     @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
     public void onKey(long window, int action, net.minecraft.client.input.KeyEvent input, CallbackInfo ci) {
         if (input.input() != GLFW.GLFW_KEY_UNKNOWN) {

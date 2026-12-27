@@ -115,6 +115,7 @@ class LuaClientScript(
     val guiButtons = GuiButtons(this, serverApi)
     private val render2DCallbacks = ArrayList<LuaValue>()
     private val keyEventCallbacks = ArrayList<LuaValue>()
+    private val charTypedCallbacks = ArrayList<LuaValue>()
     private val messageEventCallbacks = ArrayList<LuaValue>()
     private val onSendMessageEventCallbacks = ArrayList<LuaValue>()
     private val onSendCommandEventCallbacks = ArrayList<LuaValue>()
@@ -394,6 +395,18 @@ class LuaClientScript(
                 }
             }
         })
+
+        fun charHandler(register: Boolean) = object : VarArgFunction() {
+            override fun invoke(args: Varargs): Varargs {
+                val callback = args.arg1()
+                if (!callback.isfunction()) return FALSE
+                return valueOf(synchronized(callbacksLock) {
+                    if (register) charTypedCallbacks.add(callback) else charTypedCallbacks.remove(callback)
+                })
+            }
+        }
+        scriptGlobals.set("registerCharTypedEvent", charHandler(true))
+        scriptGlobals.set("unregisterCharTypedEvent", charHandler(false))
 
         scriptGlobals.set("registerKeyEvent", object : VarArgFunction() {
             override fun invoke(args: Varargs): Varargs {
@@ -1557,6 +1570,20 @@ class LuaClientScript(
         }
     }
 
+    fun onCharTyped(text: String): Boolean {
+        val callbacks = synchronized(callbacksLock) { charTypedCallbacks.toTypedArray() }
+        var allow = true
+        for (callback in callbacks) {
+            try {
+                val result = callback.call(LuaValue.valueOf(text))
+                if ((result.isboolean() || result.istable()) && result.cancelled()) allow = false
+            } catch (e: Exception) {
+                ClientMain.LOGGER?.error("Error in character callback in $scriptName: ${e.message}")
+            }
+        }
+        return allow
+    }
+
     fun onKeyEvent(key: Int, type: KeyAction): Boolean {
         val callbacks = synchronized(callbacksLock) {
             keyEventCallbacks.toTypedArray()
@@ -2056,6 +2083,7 @@ class LuaClientScript(
             guiButtons.clear()
             render2DCallbacks.clear()
             keyEventCallbacks.clear()
+            charTypedCallbacks.clear()
             messageEventCallbacks.clear()
             onSendMessageEventCallbacks.clear()
             onSendCommandEventCallbacks.clear()

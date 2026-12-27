@@ -55,6 +55,15 @@ import org.luaj.vm2.LuaValue
 
 
 object LuaEvents : ClientModule() {
+    @JvmStatic
+    fun onCharTyped(text: String): Boolean {
+        var allow = true
+        LUA_MANAGER?.scripts?.values?.toList()?.forEach { script ->
+            if (script is LuaClientScript && !script.onCharTyped(text)) allow = false
+        }
+        return allow
+    }
+
 
     @Callback
     fun onSendPacket(event : PacketEvent.Send) {

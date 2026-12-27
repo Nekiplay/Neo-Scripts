@@ -1,9 +1,7 @@
-local player = require("player")
-
-local value = ""
+local chars = {}
 local focused = false
 local submitted = ""
-local shiftDown = false
+
 local box = { x = 20, y = 20, width = 220, height = 24 }
 
 local function hit(x, y)
@@ -18,35 +16,28 @@ registerMouseButtonEvent(function(button, action, mouseX, mouseY)
     if inside then return false end
 end)
 
-registerKeyEvent(function(key, action)
-    if key == 340 or key == 344 then
-        shiftDown = action ~= "Release"
-        return
-    end
-    if not focused or action ~= "Press" then return end
+-- Store one committed Unicode character per entry so Backspace never splits UTF-8.
+registerCharTypedEvent(function(text)
+    if not focused then return end
+    chars[#chars + 1] = text
+    return false
+end)
 
+registerKeyEvent(function(key, action)
+    if not focused or action == "Release" then return end
     if key == 257 or key == 335 then -- Enter / keypad Enter
-        submitted = value
+        submitted = table.concat(chars)
         focused = false
         print("Input:", submitted)
-        return false
     elseif key == 259 then -- Backspace
-        value = value:sub(1, math.max(0, #value - 1))
-        return false
+        if #chars > 0 then chars[#chars] = nil end
     elseif key == 256 then -- Escape
         focused = false
-        return false
-    elseif key == 32 then
-        value = value .. " "
-        return false
-    elseif key >= 65 and key <= 90 then
-        local char = string.char(key)
-        value = value .. (shiftDown and char or char:lower())
-        return false
-    elseif key >= 48 and key <= 57 then
-        value = value .. string.char(key)
-        return false
+    elseif key < 32 or key > 96 then
+        return
     end
+    -- Suppress game shortcuts. Text arrives separately via registerCharTypedEvent.
+    return false
 end)
 
 register2DRenderer(function(ctx)
@@ -55,7 +46,7 @@ register2DRenderer(function(ctx)
         border, border + 65, 255, 255)
     ctx.renderRect(box.x, box.y, box.width, box.height, 18, 22, 30, 240)
 
-    local shown = value
+    local shown = table.concat(chars)
     if focused then shown = shown .. "_" end
     ctx.renderText(box.x + 7, box.y + 7, shown, 240, 245, 255, 255, true)
 

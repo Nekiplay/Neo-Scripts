@@ -31,6 +31,7 @@ class InputObject: LuaValue() {
     private val functions: Map<LuaValue, LuaValue> by lazy {
         buildMap {
             put(LuaValue.valueOf("useItem"), UseFunction())
+            put(LuaValue.valueOf("getKeyboardLayout"), GetKeyboardLayout())
             put(LuaValue.valueOf("silentUse"), SilentUseFunction())
             put(LuaValue.valueOf("syncSelectedSlot"), SyncSelectedSlotFunction())
             put(LuaValue.valueOf("attackBlock"), AttackBlockFunction())
@@ -67,6 +68,14 @@ class InputObject: LuaValue() {
             put(LuaValue.valueOf("ungrabMouse"), UnGrabMouse())
             put(LuaValue.valueOf("UngrabMouse"), UnGrabMouse())
             put(LuaValue.valueOf("releaseMouse"), UnGrabMouse())
+        }
+    }
+
+    private class GetKeyboardLayout : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            if (!mc.isSameThread) return NIL
+            val (language, id) = KeyboardLayout.current() ?: return NIL
+            return varargsOf(language?.let { valueOf(it) } ?: NIL, id?.let { valueOf(it) } ?: NIL)
         }
     }
 
