@@ -540,7 +540,7 @@ public final class LuaPostEffects {
     }
 
     public static void selectBlocks(LuaValue source, Map<String, String> images, CameraRenderState camera, Set<Block> blocks,
-                                    int radius, boolean separate, boolean model, OutlineDepth depth, BiPredicate<BlockState, BlockPos> condition) throws IOException {
+                                    int radius, boolean separate, String model, OutlineDepth depth, BiPredicate<BlockState, BlockPos> condition) throws IOException {
         var selection = new BlockMask(camera, blocks, radius, separate, model, condition);
         use("block_outline", source, images);
         blockMask = selection;

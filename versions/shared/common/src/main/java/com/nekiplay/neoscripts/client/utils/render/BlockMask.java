@@ -29,14 +29,16 @@ import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 
 final class BlockMask {
-    private record Part(float x, float y, float z, int marker, List<BakedQuad> quads) {}
+    private record Part(float x, float y, float z, int marker, List<BakedQuad> quads, float width, float height) {}
+    // Vanilla dragon egg layers: horizontal inset, bottom and top in sixteenths.
+    private static final int[][] EGG = {{6,15,16},{5,14,15},{4,13,14},{3,0,13},{2,1,11},{1,3,8}};
     private static final Direction[] DIRECTIONS = Direction.values();
     private final Map<Identifier, List<Part>> models = new HashMap<>();
     private final List<Part> boxes = new ArrayList<>();
     private static final int BATCH_SIZE = 2048;
     private final Matrix4f view;
 
-    BlockMask(CameraRenderState camera, Set<Block> blocks, int radius, boolean separate, boolean model, BiPredicate<BlockState, BlockPos> condition) {
+    BlockMask(CameraRenderState camera, Set<Block> blocks, int radius, boolean separate, String model, BiPredicate<BlockState, BlockPos> condition) {
         view = new Matrix4f(camera.viewRotationMatrix);
         var level = Minecraft.getInstance().level;
         if (level == null) return;
@@ -74,12 +76,26 @@ final class BlockMask {
                         // Give every part of one block the same opaque 24-bit label.
                         int marker = separate ? 0xff000000 | (++nextId & 0xffffff) : -1;
                         double dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
-                        if (model) {
+                        if (model.equals("vanilla") && state.is(net.minecraft.world.level.block.Blocks.DRAGON_EGG)) {
+                            for (var layer : EGG) {
+                                float inset = layer[0] / 16f;
+                                boxes.add(new Part((float)dx + inset, (float)dy + layer[1] / 16f, (float)dz + inset,
+                                        marker, null, 1 - inset * 2, (layer[2] - layer[1]) / 16f));
+                            }
+                            continue;
+                        }
+                        if (!model.equals("cube")) {
                             parts.clear();
                             random.setSeed(state.getSeed(pos));
-                            modelSet.get(state).collectParts(random, parts);
+                            var baked = modelSet.get(state);
                             var offset = state.getOffset(pos);
                             float ox = (float)(dx + offset.x), oy = (float)(dy + offset.y), oz = (float)(dz + offset.z);
+                            if (model.equals("resource")) {
+                                var quads = BlockModelQuads.resolve(baked, level, pos, state, random);
+                                if (addQuads(quads, ox, oy, oz, marker)) continue;
+                                random.setSeed(state.getSeed(pos));
+                            }
+                            baked.collectParts(random, parts);
                             // Include both unculled and directional faces, even behind terrain.
                             boolean found = false;
                             for (var part : parts) {
@@ -89,7 +105,7 @@ final class BlockMask {
                             }
                             if (found) continue;
                         }
-                        boxes.add(new Part((float)dx, (float)dy, (float)dz, marker, null));
+                        boxes.add(new Part((float)dx, (float)dy, (float)dz, marker, null, 1, 1));
                     }
                 }
             }
@@ -99,7 +115,7 @@ final class BlockMask {
     private boolean addQuads(List<BakedQuad> quads, float x, float y, float z, int marker) {
         if (quads.isEmpty()) return false;
         var atlas = quads.getFirst().materialInfo().sprite().atlasLocation();
-        models.computeIfAbsent(atlas, ignored -> new ArrayList<>()).add(new Part(x, y, z, marker, quads));
+        models.computeIfAbsent(atlas, ignored -> new ArrayList<>()).add(new Part(x, y, z, marker, quads, 1, 1));
         return true;
     }
 
@@ -132,7 +148,7 @@ final class BlockMask {
     private void emit(BufferBuilder out, Part part) {
         if (part.quads() == null) {
             for (int i : FACES) {
-                out.addVertex(view, part.x() + (i & 1), part.y() + ((i >> 1) & 1), part.z() + ((i >> 2) & 1))
+                out.addVertex(view, part.x() + (i & 1) * part.width(), part.y() + ((i >> 1) & 1) * part.height(), part.z() + ((i >> 2) & 1) * part.width())
                         .setUv(0.5f, 0.5f).setColor(part.marker());
             }
             return;
