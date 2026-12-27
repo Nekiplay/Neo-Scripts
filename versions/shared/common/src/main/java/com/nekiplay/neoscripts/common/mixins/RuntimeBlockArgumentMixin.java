@@ -19,9 +19,17 @@ import java.util.concurrent.CompletableFuture;
 @Mixin(BlockStateArgument.class)
 abstract class RuntimeBlockArgumentMixin {
     // Only resolve exact custom IDs. Vanilla still parses positions and modes and checks permissions.
+    // #if MC_26_4
+    //| @Inject(method = "parse(Lcom/mojang/brigadier/StringReader;Lnet/minecraft/commands/ParseContext;)Lnet/minecraft/commands/arguments/blocks/BlockInput;",
+    // #else
     @Inject(method = "parse(Lcom/mojang/brigadier/StringReader;)Lnet/minecraft/commands/arguments/blocks/BlockInput;",
+    // #endif
             at = @At("HEAD"), cancellable = true)
+    // #if MC_26_4
+    //| private void neo$parseBlock(StringReader reader, net.minecraft.commands.ParseContext parseContext, CallbackInfoReturnable<BlockInput> ci) {
+    // #else
     private void neo$parseBlock(StringReader reader, CallbackInfoReturnable<BlockInput> ci) {
+    // #endif
         if (RuntimeItems.blockIds().isEmpty()) return;
         String token = reader.getRemaining();
         int end = token.indexOf(' ');

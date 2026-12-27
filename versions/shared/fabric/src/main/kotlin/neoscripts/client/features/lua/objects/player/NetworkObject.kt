@@ -117,7 +117,11 @@ class NetworkObject : LuaValue() {
             val minecraft = Minecraft.getInstance()
 
             if (minecraft.gui.screen() != null) {
+                // #if MC_26_4
+                //| val serverAddress = ServerAddress(host.tojstring(), port.toint(), net.minecraft.network.QueryProperties.EMPTY)
+                // #else
                 val serverAddress = ServerAddress(host.tojstring(), port.toint())
+                // #endif
 
                 val serverData = ServerData("My Server", host.tojstring() + ":" + port.toint(), ServerData.Type.OTHER)
 

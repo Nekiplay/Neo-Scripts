@@ -79,10 +79,18 @@ class ImGuiTexture(val texture: AtomicInteger) : LuaUserdata(texture) {
                     val texture = DynamicTexture(Supplier { textureName }, nativeImage)
 
                     // Register texture
+                    // #if MC_26_4
+                    //| texture.register(mc.textureManager, indf)
+                    // #else
                     mc.textureManager.register(indf, texture)
+                    // #endif
 
                     val texture2 = mc.textureManager.getTexture(indf)
+                    // #if MC_26_4
+                    //| return TextureBindings.INSTANCE.textureId(texture2.textureView(), texture2.sampler()).toInt()
+                    // #else
                     return TextureBindings.INSTANCE.textureId(texture2.textureView, texture2.sampler).toInt()
+                    // #endif
                 }
                 return 0
             }

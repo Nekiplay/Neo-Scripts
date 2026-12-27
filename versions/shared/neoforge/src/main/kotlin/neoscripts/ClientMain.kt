@@ -20,7 +20,11 @@ import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.Identifier
 import net.neoforged.bus.api.SubscribeEvent
+// #if MC_26_4
+//| import net.neoforged.neoforge.client.event.RenderHudEvent as RenderGuiEvent
+// #else
 import net.neoforged.neoforge.client.event.RenderGuiEvent
+// #endif
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.client.network.ClientPacketDistributor
 import org.slf4j.Logger

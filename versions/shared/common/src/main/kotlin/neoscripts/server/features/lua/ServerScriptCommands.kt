@@ -1,7 +1,12 @@
 package com.nekiplay.neoscripts.server.features.lua
 
 import com.mojang.brigadier.CommandDispatcher
+// #if MC_26_4
+//| import net.minecraft.commands.arguments.StringArgument as StringArgumentType
+//| import net.minecraft.commands.suggestions.SuggestionProviders
+// #else
 import com.mojang.brigadier.arguments.StringArgumentType
+// #endif
 import com.mojang.brigadier.suggestion.SuggestionsBuilder
 import com.mojang.brigadier.tree.CommandNode
 import com.nekiplay.neoscripts.ServerMain
@@ -65,7 +70,11 @@ internal object ServerScriptCommands {
 
     private fun activeDispatcher(server: MinecraftServer): CommandDispatcher<CommandSourceStack> {
         if (!server.isSameThread) throw LuaError("Use server.runTask for command registration")
+        // #if MC_26_4
+        //| val current = com.nekiplay.neoscripts.common.CommandTree.dispatcher(server.commands)
+        // #else
         val current = server.commands.dispatcher
+        // #endif
         if (dispatcher !== current) {
             dispatcher = current
             // A data pack reload builds a fresh dispatcher before it becomes active.
@@ -85,6 +94,9 @@ internal object ServerScriptCommands {
     fun tick(server: MinecraftServer) {
         if (entries.isNotEmpty()) activeDispatcher(server)
         if (!dirty) return
+        // #if MC_26_4
+        //| com.nekiplay.neoscripts.common.CommandTree.refresh(server.commands)
+        // #endif
         dirty = false
         for (player in server.playerList.players) server.commands.sendCommands(player)
     }
@@ -130,10 +142,22 @@ internal object ServerScriptCommands {
         fun bind(tree: CommandDispatcher<CommandSourceStack>) {
             val args = Commands.argument("args", StringArgumentType.greedyString())
                 .executes { execute(it.source, StringArgumentType.getString(it, "args")) }
+            // #if MC_26_4
+            //| if (!suggestions.isnil()) args.suggests(SuggestionProviders.serverOnly { _, context, builder ->
+            //|     val player = context.source.entity() as? net.minecraft.server.level.ServerPlayer
+            //|     if (player == null) builder.buildFuture()
+            //|     else suggest(player.createCommandSourceStack(), builder).buildFuture()
+            //| })
+            // #else
             if (!suggestions.isnil()) args.suggests { context, builder ->
                 suggest(context.source, builder).buildFuture()
             }
+            // #endif
+            // #if MC_26_4
+            //| node = tree.register(Commands.literal(name).requires(com.nekiplay.neoscripts.common.CommandTree.requirement(adminOnly))
+            // #else
             node = tree.register(Commands.literal(name).requires { allowed(it) }
+            // #endif
                 .executes { execute(it.source, "") }.then(args))
         }
 

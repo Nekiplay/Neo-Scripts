@@ -9,20 +9,21 @@ on:
         default: '1.2.1.9.1'
 env:
   APP_VERSION: ${{ github.event.inputs.version }}
-  MC: '26.2-26.3'
+  MC: '26.2-26.4'
 
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions: write-all
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
         with:
           java-version: 25
           distribution: 'zulu'
       - name: Build
-        run: ./gradlew build -Pmod_version="$APP_VERSION"
+        # Compile one Minecraft target at a time in the Gradle JVM.
+        run: ./gradlew build --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx4g -Pmod_version="$APP_VERSION"
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

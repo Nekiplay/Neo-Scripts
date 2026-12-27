@@ -6,6 +6,22 @@
 
 ---
 
+## Сборка
+
+Для полной сборки из корня репозитория используй команду из GitHub Actions
+
+```bash
+./gradlew build --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx4g
+```
+
+В PowerShell на Windows запускай её так
+
+```powershell
+.\gradlew.bat build --max-workers=2 "-Pkotlin.compiler.execution.strategy=in-process" "-Dorg.gradle.jvmargs=-Xmx4g"
+```
+
+Gradle использует один рабочий поток и запускает компилятор Kotlin в своей JVM с общей кучей до 4 ГБ. Это снижает риск нехватки памяти при сборке нескольких версий Minecraft.
+
 ## Структура репозиториев
 
 Все репозитории расположены в одной родительской директории (соседи на одном уровне):

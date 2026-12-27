@@ -60,7 +60,15 @@ enum class LegacyFormat(val char: Char) {
 }
 
 fun Component.getJsonString(): String {
+    // #if MC_26_4
+    //| val flatList = mutableListOf<Component>()
+    //| visitUnbounded<Unit>({ style, text ->
+    //|     if (text.isNotEmpty()) flatList.add(Component.literal(text).withStyle(style))
+    //|     java.util.Optional.empty()
+    //| }, net.minecraft.network.chat.Style.EMPTY)
+    // #else
     val flatList = this.toFlatList()
+    // #endif
 
     if (flatList.isEmpty()) {
         return "{\"text\":\"\"}"

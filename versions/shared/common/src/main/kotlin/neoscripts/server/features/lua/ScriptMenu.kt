@@ -36,7 +36,11 @@ internal class ScriptMenu private constructor(
 
     init {
         for (index in 0 until size) {
+            // #if MC_26_4
+            //| addSlot(object : Slot(contents, index, 0, 0, Slot.Section.CONTAINER) {
+            // #else
             addSlot(object : Slot(contents, index, 0, 0) {
+            // #endif
                 override fun mayPlace(stack: ItemStack) = false
                 override fun mayPickup(player: Player) = player === viewer && canTake(index)
             })

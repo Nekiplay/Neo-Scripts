@@ -372,7 +372,12 @@ class LuaContentSettings(
         ignitedByLava?.let { if (it) props = props.ignitedByLava() }
         sound?.let { s ->
             try {
+                // #if MC_26_4
+                //| @Suppress("UNCHECKED_CAST")
+                //| val st = net.minecraft.world.level.block.sounds.BlockSoundSets::class.java.getField(s.uppercase()).get(null) as net.minecraft.resources.ResourceKey<net.minecraft.world.level.block.sounds.BlockSoundSet>
+                // #else
                 val st = net.minecraft.world.level.block.SoundType::class.java.getField(s.uppercase()).get(null) as net.minecraft.world.level.block.SoundType
+                // #endif
                 props = props.sound(st)
             } catch (_: Exception) {
                 // пробуем по имени с _ как в SoundType.* и по алиасам
@@ -391,7 +396,12 @@ class LuaContentSettings(
                 )
                 val key = aliasMap[s.lowercase()] ?: s.uppercase()
                 try {
+                    // #if MC_26_4
+                    //| @Suppress("UNCHECKED_CAST")
+                    //| val st2 = net.minecraft.world.level.block.sounds.BlockSoundSets::class.java.getField(key).get(null) as net.minecraft.resources.ResourceKey<net.minecraft.world.level.block.sounds.BlockSoundSet>
+                    // #else
                     val st2 = net.minecraft.world.level.block.SoundType::class.java.getField(key).get(null) as net.minecraft.world.level.block.SoundType
+                    // #endif
                     props = props.sound(st2)
                 } catch (_: Exception) {}
             }

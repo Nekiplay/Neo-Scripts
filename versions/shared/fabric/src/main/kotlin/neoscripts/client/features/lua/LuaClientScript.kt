@@ -1017,11 +1017,19 @@ class LuaClientScript(
             val client = ClientMain.mc
             val networkHandler = client.connection
             if (networkHandler != null) {
+                // #if MC_26_4
+                //| val currentDispatcher = net.fabricmc.fabric.api.client.command.v2.ClientCommands.getActiveDispatcher() ?: return
+                // #else
                 val currentDispatcher = networkHandler.commands
+                // #endif
 
                 client.execute {
                     @Suppress("UNCHECKED_CAST")
+                    // #if MC_26_4
+                    //| val fabricDispatcher = currentDispatcher
+                    // #else
                     val fabricDispatcher = currentDispatcher as CommandDispatcher<FabricClientCommandSource>
+                    // #endif
 
                     commandDispatchers[commandName] = fabricDispatcher
                     actualRegister(fabricDispatcher, commandName)

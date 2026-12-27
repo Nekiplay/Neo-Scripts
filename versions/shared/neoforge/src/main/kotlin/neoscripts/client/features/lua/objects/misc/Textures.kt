@@ -161,6 +161,9 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         val resource = mc.resourceManager.getResource(file).orElse(null)
         if (resource == null) {
             if (atlas) return null
+            // #if MC_26_4
+            //| DownloadedSkins.pixels(file)?.let { return it }
+            // #endif
             val dynamic = mc.textureManager.getTexture(file) as? net.minecraft.client.renderer.texture.DynamicTexture
             return dynamic?.pixels?.let { TexturePixels(it) }
         }
@@ -271,7 +274,11 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             val id = identifier ?: return 0
             return try {
                 val view = Minecraft.getInstance().textureManager.getTexture(id)
+                // #if MC_26_4
+                //| val glId = TextureBindings.INSTANCE.textureId(view.textureView(), view.sampler()).toInt()
+                // #else
                 val glId = TextureBindings.INSTANCE.textureId(view.textureView, view.sampler).toInt()
+                // #endif
                 if (glId != 0) (m_instance as AtomicInteger).set(glId)
                 glId
             } catch (e: Exception) {
@@ -486,10 +493,18 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
                 val name = "item_texture_${textureCounter.incrementAndGet()}"
                 val identifier = Identifier.fromNamespaceAndPath("neoscripts", name)
                 val manager = Minecraft.getInstance().textureManager
+                // #if MC_26_4
+                //| DynamicTexture(Supplier { name }, image).register(manager, identifier)
+                // #else
                 manager.register(identifier, DynamicTexture(Supplier { name }, image))
+                // #endif
 
                 val view = manager.getTexture(identifier)
+                // #if MC_26_4
+                //| val glId = TextureBindings.INSTANCE.textureId(view.textureView(), view.sampler()).toInt()
+                // #else
                 val glId = TextureBindings.INSTANCE.textureId(view.textureView, view.sampler).toInt()
+                // #endif
                 handle.identifier = identifier
                 (handle.m_instance as AtomicInteger).set(glId)
             } catch (e: Exception) {

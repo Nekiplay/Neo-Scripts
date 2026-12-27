@@ -377,14 +377,22 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             val entitiesBefore = HashSet<Entity>()
             srv.allLevels.forEach { lvl -> lvl.allEntities.forEach { entitiesBefore.add(it) } }
 
+            // #if MC_26_4
+            //| var source = (srv.createCommandSourceStack() ?: return NIL)
+            // #else
             var source = srv.createCommandSourceStack()
+            // #endif
                 .withPermission(PermissionSet.ALL_PERMISSIONS)
                 .withSuppressedOutput()
             if (position != null) {
                 source = source.withPosition(position)
             }
 
+            // #if MC_26_4
+            //| val dispatcher = com.nekiplay.neoscripts.common.CommandTree.dispatcher(srv.commands)
+            // #else
             val dispatcher = srv.commands.dispatcher
+            // #endif
             return try {
                 val parseResults = dispatcher.parse(command, source)
                 val result = dispatcher.execute(parseResults)

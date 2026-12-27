@@ -21,7 +21,7 @@ plugins {
 
 val loaders = if (providers.gradleProperty("neoforgeOnly").isPresent) listOf("neoforge")
               else listOf("fabric", "neoforge")
-for (mc in listOf("26.2", "26.3")) {
+for (mc in listOf("26.2", "26.3", "26.4")) {
     for (loader in loaders) {
         // Preserve the original single-loader task names for 26.2.
         val module = if (mc == "26.2") loader else loader + mc.replace(".", "")

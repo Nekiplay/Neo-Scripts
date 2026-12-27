@@ -16,7 +16,11 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.function.Supplier
 
 internal fun AbstractTexture.imguiId(): Long =
+    // #if MC_26_4
+    //| TextureBindings.INSTANCE.textureId(textureView(), sampler())
+    // #else
     TextureBindings.INSTANCE.textureId(textureView, sampler)
+    // #endif
 
 internal data class RegisteredImage(val identifier: Identifier, val id: Long)
 
@@ -33,7 +37,11 @@ internal fun registerImage(pixels: NativeImage): RegisteredImage {
     try {
         val id = texture.imguiId()
         check(id > 0) { "Image has no usable texture" }
+        // #if MC_26_4
+        //| texture.register(ClientMain.mc.textureManager, identifier)
+        // #else
         ClientMain.mc.textureManager.register(identifier, texture)
+        // #endif
         return RegisteredImage(identifier, id)
     } catch (e: Exception) {
         texture.close()

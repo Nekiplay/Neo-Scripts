@@ -1,7 +1,5 @@
-val lwjgl_version: String by project
-
 plugins {
-    id("net.fabricmc.fabric-loom") version "1.16-SNAPSHOT"
+    id("net.fabricmc.fabric-loom") version "1.19.7"
     id("org.jetbrains.kotlin.jvm") version "2.4.0"
     id("org.jetbrains.kotlin.plugin.serialization") version "2.4.0"
     id("com.gradleup.shadow") version "9.3.0"
@@ -13,7 +11,7 @@ val commonDir = rootProject.file("versions/shared/common/src/main")
 val versionDir = file("../common/src/main")
 
 sourceSets.main {
-    if (mc == "26.3") {
+    if (mc != "26.2") {
         val generated = tasks.named("prepareSources")
         java.srcDir(generated)
         kotlin.srcDir(generated)
@@ -40,20 +38,20 @@ java {
     }
 }
 
-val shadowModImpl by configurations.creating {
+val shadowModImpl = configurations.create("shadowModImpl") {
     configurations.implementation.get().extendsFrom(this)
 }
 
 dependencies {
-    minecraft("com.mojang:minecraft:${project.properties["minecraft_version"]}")
+    minecraft("com.mojang:minecraft:$mc")
 
     val luaj = "local:luaj-jse:3.0.2"
     implementation(luaj)
     include(luaj)
 
-    implementation("net.fabricmc:fabric-loader:${project.properties["fabric_loader_version"]}")
-    implementation("net.fabricmc.fabric-api:fabric-api:${project.properties["fabric_api_version"]}")
-    implementation("net.fabricmc:fabric-language-kotlin:${project.properties["fabric_kotlin_version"]}")
+    implementation("net.fabricmc:fabric-loader:${project.property("fabric_loader_version")}")
+    implementation("net.fabricmc.fabric-api:fabric-api:${project.property("fabric_api_version")}")
+    implementation("net.fabricmc:fabric-language-kotlin:${project.property("fabric_kotlin_version")}")
 
     include(implementation("io.github.classgraph:classgraph:4.8.184")!!)
 
@@ -80,7 +78,8 @@ dependencies {
     include(implementation("org.apache.commons:commons-compress:$commonsCompressVersion")!!)
 
     // HWID System
-    include(implementation("com.github.oshi:oshi-core:6.9.0")!!)
+    // Minecraft 26.4 supplies OSHI 7 FFM, which conflicts with the OSHI 6 classes.
+    if (mc != "26.4") include(implementation("com.github.oshi:oshi-core:6.9.0")!!)
 
     compileOnly(rootProject.files("libs/xaerominimap-fabric-26.2-26.4.2.jar"))
 
@@ -108,15 +107,19 @@ tasks {
             )
 
         val map = mutableMapOf<String, String>()
-        properties.forEach { map[it] = project.properties[it].toString() }
+        properties.forEach { map[it] = project.property(it).toString() }
         inputs.property("property_map", map)
 
         inputs.file(project.buildFile)
-        if (mc == "26.3") filesMatching("mixins.neoscripts.json") {
+        val commonMixins = if (mc == "26.4") "\"CommandsMixin\", \"ScriptComposterMixin\"" else "\"ScriptComposterMixin\""
+        val reliefMixins = if (mc == "26.4") "\"renderer.PlayerReliefMixin\", \"renderer.SkinTextureDownloaderMixin\"" else "\"renderer.PlayerReliefMixin\""
+        inputs.property("minecraftVersion", mc)
+        if (mc != "26.2") filesMatching("mixins.neoscripts.json") {
             filter { line -> line
+                .replace("\"renderer.PlayerReliefMixin\"", reliefMixins)
                 .replace("\"renderer.LuaVkFeaturesMixin\"", "\"renderer.LuaVkFeaturesMixin\", \"renderer.LuaShaderCompilerMixin\"")
                 .replace("\"YggdrasilSessionServiceMixin\",", "")
-                .replace("\"mixins\": [", "\"mixins\": [\"ScriptComposterMixin\",")
+                .replace("\"mixins\": [", "\"mixins\": [$commonMixins,")
                 .replace("\"imgui.RenderPassMixin\"", "\"imgui.RenderPassMixin\", \"imgui.ItemQuadsAccessor\", \"imgui.SdlEventsMixin\"") }
         }
         filesMatching("fabric.mod.json") {

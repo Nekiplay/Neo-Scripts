@@ -142,7 +142,12 @@ object ClientMain : ClientModInitializer {
 
         HudElementRegistry.addLast(
             Identifier.fromNamespaceAndPath("neoscripts", "lua_hud_layer"),
+            // #if MC_26_4
+            //| HudElement { graphics ->
+            //|     val deltaTracker = Minecraft.getInstance().deltaTracker
+            // #else
             HudElement { graphics, deltaTracker ->
+            // #endif
                 // 0. Отрисовка иконок предметов для захвата текстур (textures lib)
                 try {
                     Textures.onGuiExtract(graphics)

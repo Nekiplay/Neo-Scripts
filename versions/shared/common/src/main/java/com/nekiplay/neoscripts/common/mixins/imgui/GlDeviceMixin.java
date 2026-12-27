@@ -30,4 +30,8 @@ public interface GlDeviceMixin {
     DirectStateAccess getDirectStateAccess();
     @Accessor
     FrameBufferCache getFrameBufferCache();
+    // #if MC_26_4
+    //| @Accessor
+    //| com.mojang.renderpearl.backend.opengl.GlStateManager getStateManager();
+    // #endif
 }

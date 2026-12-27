@@ -18,7 +18,11 @@ public final class TexturedQuadRenderer implements PrimitiveRenderer<TexturedQua
 
     @Override
     public void submitPrimitives(TexturedQuadRenderState state, CameraRenderState cameraState) {
+        // #if MC_26_4
+        //| TextureSetup textureSetup = TextureSetup.singleTexture(Minecraft.getInstance().getTextureManager().getTexture(state.texture()).textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+        // #else
         TextureSetup textureSetup = TextureSetup.singleTexture(Minecraft.getInstance().getTextureManager().getTexture(state.texture()).getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+        // #endif
         VertexConsumer buffer = Renderer.getBuffer(state.throughWalls() ? SkyblockerRenderPipelines.TEXTURE_THROUGH_WALLS : SkyblockerRenderPipelines.TEXTURE, textureSetup);
         Matrix4f positionMatrix = new Matrix4f()
                 .translate((float) (state.pos().x() - cameraState.pos.x()), (float) (state.pos().y() - cameraState.pos.y()), (float) (state.pos().z() - cameraState.pos.z()))

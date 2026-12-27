@@ -48,8 +48,16 @@ class DynamicWorkstationScreen(
         inventoryLabelY = imageHeight - 94
     }
 
+    // #if MC_26_4
+    //| override fun extractBackground(graphics: GuiGraphicsExtractor) {
+    // #else
     override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
+    // #endif
+        // #if MC_26_4
+        //| super.extractBackground(graphics)
+        // #else
         super.extractBackground(graphics, mouseX, mouseY, delta)
+        // #endif
         graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, texture, leftPos, topPos, 0f, 0f, imageWidth, imageHeight, 256, 256)
     }
 }

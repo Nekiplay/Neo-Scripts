@@ -16,7 +16,11 @@ import net.minecraft.world.level.LevelReader
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.block.state.BlockState
+// #if MC_26_4
+//| import net.minecraft.world.level.block.sounds.BlockSoundSets
+// #else
 import net.minecraft.world.level.block.SoundType
+// #endif
 import org.luaj.vm2.LuaTable
 import net.minecraft.world.phys.shapes.VoxelShape
 import net.minecraft.world.level.storage.loot.LootParams
@@ -31,7 +35,11 @@ object RuntimeBlocks {
     val fields = setOf("slot", "hardness", "collision", "noCollision", "resistance", "friction",
         "sound", "instabreak", "shape", "speedFactor", "jumpFactor")
     data class Settings(val index: Int, val model: Identifier, val hardness: Float, val collision: Boolean,
+                        // #if MC_26_4
+                        //| val resistance: Float, val friction: Float, val sound: net.minecraft.resources.ResourceKey<net.minecraft.world.level.block.sounds.BlockSoundSet>,
+                        // #else
                         val resistance: Float, val friction: Float, val sound: SoundType,
+                        // #endif
                         val shape: VoxelShape, val speed: Float, val jump: Float)
 
     fun parse(t: LuaTable): Settings {
@@ -48,7 +56,12 @@ object RuntimeBlocks {
             "Expected minecraft:block/<model>"
         }
         val sound = t.get("sound").optjstring("stone").uppercase()
+        // #if MC_26_4
+        //| @Suppress("UNCHECKED_CAST")
+        //| val type = BlockSoundSets::class.java.getField(sound).get(null) as net.minecraft.resources.ResourceKey<net.minecraft.world.level.block.sounds.BlockSoundSet>
+        // #else
         val type = SoundType::class.java.getField(sound).get(null) as SoundType
+        // #endif
         require(t.get("collision").isnil() || t.get("noCollision").isnil()) { "Use collision or noCollision" }
         val collision = t.get("collision").optboolean(!t.get("noCollision").optboolean(false))
         val shape = if (t.get("shape").isnil()) Shapes.block() else {
@@ -90,7 +103,11 @@ object RuntimeBlocks {
         override fun getSpeedFactor() = settings?.speed ?: super.getSpeedFactor()
         override fun getJumpFactor() = settings?.jump ?: super.getJumpFactor()
         @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+        // #if MC_26_4
+        //| override fun getSounds(state: BlockState) = settings?.sound?.let { java.util.Optional.of(it) } ?: super.getSounds(state)
+        // #else
         override fun getSoundType(state: BlockState) = settings?.sound ?: super.getSoundType(state)
+        // #endif
         override fun getShape(state: BlockState, level: BlockGetter, pos: BlockPos, context: CollisionContext) =
             settings?.shape ?: Shapes.block()
 

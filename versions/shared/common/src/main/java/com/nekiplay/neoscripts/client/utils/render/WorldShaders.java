@@ -28,6 +28,13 @@ public final class WorldShaders {
     private record SurfaceKey(String target, Identifier original, boolean cross) {}
     private static final Map<SurfaceKey, Surface> surfaces = new HashMap<>();
 
+    // #if MC_26_4
+    //| private static final class Surface extends DynamicTexture {
+    //|     final Identifier id = Identifier.fromNamespaceAndPath("neoscripts", "surface/" + serial++);
+    //|     long used = -1;
+    //|     Surface(int width, int height) { super(surfaceResources(width, height)); }
+    //| }
+    // #else
     private static final class Surface extends AbstractTexture {
         final Identifier id = Identifier.fromNamespaceAndPath("neoscripts", "surface/" + serial++);
         long used = -1;
@@ -38,6 +45,7 @@ public final class WorldShaders {
             textureView = device.createTextureView(texture);
         }
     }
+    // #endif
 
     static boolean isSurface(String target) {
         return switch (target) {
@@ -53,7 +61,11 @@ public final class WorldShaders {
         var output = surfaces.get(key);
         if (output == null) {
             output = new Surface(sky ? (cross ? 1024 : 512) : 512, sky ? (cross ? 768 : 512) : 256);
+            // #if MC_26_4
+            //| output.register(manager, output.id);
+            // #else
             manager.register(output.id, output);
+            // #endif
             surfaces.put(key, output);
         }
         if (output.used != frame) {
@@ -116,7 +128,11 @@ public final class WorldShaders {
             var pixels = new NativeImage(image.width(), image.height(), false);
             copy(pixels, image.frames().getFirst());
             texture = new DynamicTexture(id::toString, pixels);
+            // #if MC_26_4
+            //| texture.register(Minecraft.getInstance().getTextureManager(), id);
+            // #else
             Minecraft.getInstance().getTextureManager().register(id, texture);
+            // #endif
         }
 
         void copy(NativeImage pixels, int[] colors) {

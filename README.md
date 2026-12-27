@@ -8,12 +8,13 @@
 # Building Neo Scripts
 
 Use JDK 25. Run `./gradlew build` or `.\gradlew.bat build` on Windows.
-The four mod JARs go to `build/libs_fabric/` and `build/libs_neoforge/`.
+The six mod JARs go to `build/libs_fabric/` and `build/libs_neoforge/`.
 
 | Minecraft | Fabric | NeoForge |
 | --- | --- | --- |
 | 26.2 | `:fabric:build` | `:neoforge:build` |
 | 26.3 | `:fabric263:build` | `:neoforge263:build` |
+| 26.4 | `:fabric264:build` | `:neoforge264:build` |
 
 See [the source layout](versions/README.md) for shared code and version-specific files.
 

@@ -5,7 +5,13 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.nekiplay.neoscripts.client.annotations.Init;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
+// #if MC_26_4
+//| import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderPassRenderContext;
+//| import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext;
+//| import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
+// #else
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+// #endif
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -29,7 +35,13 @@ public class RenderHelper {
     public static void init() {
         LevelExtractionEvents.END_EXTRACTION.register(RenderHelper::startExtraction);
         LevelRenderEvents.COLLECT_SUBMITS.register(RenderHelper::submitVanillaSubmittables);
+        // #if MC_26_4
+        //| LevelRenderEvents.BEFORE_RENDER_PASS.register(RenderHelper::uploadDraws);
+        // #endif
         LevelRenderEvents.END_MAIN.register(RenderHelper::executeDraws);
+        // #if MC_26_4
+        //| LevelRenderEvents.AFTER_RENDER_PASS.register(context -> Renderer.finishFrame());
+        // #endif
     }
 
     private static void startExtraction(LevelExtractionContext context) {
@@ -50,14 +62,26 @@ public class RenderHelper {
         profiler.pop();
     }
 
+    // #if MC_26_4
+    //| private static void submitVanillaSubmittables(LevelSubmitContext context) {
+    // #else
     private static void submitVanillaSubmittables(LevelRenderContext context) {
+    // #endif
         ProfilerFiller profiler = Profiler.get();
         profiler.push("skyblockerSubmitVanillaSubmittables");
         collector.dispatchVanillaSubmittables(context.levelState(), context.submitNodeCollector());
         profiler.pop();
     }
 
+    // #if MC_26_4
+    //| private static void executeDraws(LevelRenderPassRenderContext context) {
+    //|     Renderer.drawUploaded(context.renderPass());
+    //| }
+    //|
+    //| private static void uploadDraws(LevelTerrainRenderContext context) {
+    // #else
     private static void executeDraws(LevelRenderContext context) {
+    // #endif
         ProfilerFiller profiler = Profiler.get();
 
         profiler.push("skyblockerSubmitPrimitives");
@@ -66,7 +90,11 @@ public class RenderHelper {
         profiler.pop();
 
         profiler.push("skyblockerExecuteDraws");
+        // #if MC_26_4
+        //| Renderer.uploadDraws();
+        // #else
         Renderer.executeDraws();
+        // #endif
         profiler.pop();
     }
 

@@ -38,7 +38,8 @@ import net.minecraft.world.item.ItemStack
 object LuaEvents : ServerModule() {
     private val entityTracker = EntityStateTracker()
 
-    private fun playerConnection(player: ServerPlayer, joined: Boolean) {
+    private fun playerConnection(player: Player, joined: Boolean) {
+        if (player !is ServerPlayer) return
         for (script in ServerMain.LUA_MANAGER?.scripts?.values?.toList().orEmpty()) {
             if (script is LuaServerScript) script.playerConnection(player, joined)
         }
@@ -115,10 +116,10 @@ object LuaEvents : ServerModule() {
      */
     private fun registerLifecycleEvents() {
         NeoForge.EVENT_BUS.addListener { event: PlayerEvent.PlayerLoggedInEvent ->
-            (event.entity as? ServerPlayer)?.let { playerConnection(it, true) }
+            playerConnection(event.entity, true)
         }
         NeoForge.EVENT_BUS.addListener { event: PlayerEvent.PlayerLoggedOutEvent ->
-            (event.entity as? ServerPlayer)?.let { playerConnection(it, false) }
+            playerConnection(event.entity, false)
         }
         NeoForge.EVENT_BUS.addListener { event: ServerStoppingEvent ->
             ServerSigns.clear()

@@ -1051,7 +1051,11 @@ class ServerWorldObject @JvmOverloads constructor(val level: ServerLevel?,
                 // #endif
             ).withSuppressedOutput()
 
+            // #if MC_26_4
+            //| val dispatcher = com.nekiplay.neoscripts.common.CommandTree.dispatcher(server.commands)
+            // #else
             val dispatcher = server.commands.dispatcher
+            // #endif
             return try {
                 val parseResults = dispatcher.parse(command, source)
                 val result = dispatcher.execute(parseResults)

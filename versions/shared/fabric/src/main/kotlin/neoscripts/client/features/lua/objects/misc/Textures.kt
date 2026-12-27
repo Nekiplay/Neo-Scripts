@@ -162,6 +162,9 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         val resource = mc.resourceManager.getResource(file).orElse(null)
         if (resource == null) {
             if (atlas) return null
+            // #if MC_26_4
+            //| DownloadedSkins.pixels(file)?.let { return it }
+            // #endif
             val dynamic = mc.textureManager.getTexture(file) as? net.minecraft.client.renderer.texture.DynamicTexture
             return dynamic?.pixels?.let { TexturePixels(it) }
         }
@@ -301,7 +304,11 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             override fun call(): LuaValue {
                 if (gpuId() == 0L) return valueOf(0)
                 if (head) return valueOf(8)
+                // #if MC_26_4
+                //| val view = Minecraft.getInstance().textureManager.getTexture(identifier ?: return valueOf(0)).textureView()
+                // #else
                 val view = Minecraft.getInstance().textureManager.getTexture(identifier ?: return valueOf(0)).textureView
+                // #endif
                 return valueOf(if (width) view.getWidth(0) else view.getHeight(0))
             }
         }

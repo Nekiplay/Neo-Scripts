@@ -12,7 +12,7 @@ val commonDir = rootProject.file("versions/shared/common/src/main")
 val versionDir = file("../common/src/main")
 
 sourceSets.main {
-    if (mc == "26.3") {
+    if (mc != "26.2") {
         val generated = tasks.named("prepareSources")
         java.srcDir(generated)
         kotlin.srcDir(generated)
@@ -79,24 +79,28 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 kotlin.jvmToolchain(25)
 
 neoForge {
-    version = project.properties["neoforge_version"].toString()
+    enable {
+        version = project.property("neoforge_version").toString()
+        // Use NeoForge's binary patches for 26.4 to avoid decompiling the entire game.
+        if (mc == "26.4") isDisableRecompilation = true
+    }
 
     runs {
         val vmArgs = arrayOf("-XX:+UseZGC", "-XX:+IgnoreUnrecognizedVMOptions", "-XX:+AllowEnhancedClassRedefinition", "-Xms500M", "-Xmx2G")
         create("Client") {
             client()
-            gameDirectory = rootProject.file("run/client/${project.properties["minecraft_version"]}")
+            gameDirectory = rootProject.file("run/client/$mc")
             jvmArguments.addAll(*vmArgs)
         }
         create("Server") {
             server()
-            gameDirectory = rootProject.file("run/server/${project.properties["minecraft_version"]}")
+            gameDirectory = rootProject.file("run/server/$mc")
             jvmArguments.addAll(*vmArgs)
         }
     }
 
     mods {
-        create(project.properties["mod_id"].toString()) {
+        create(project.property("mod_id").toString()) {
             sourceSet(sourceSets.main.get())
         }
     }
@@ -107,7 +111,7 @@ neoForge {
 }
 
 dependencies {
-    implementation("net.neoforged:neoforge:${project.properties["neoforge_version"]}")
+    implementation("net.neoforged:neoforge:${project.property("neoforge_version")}")
     implementation("thedarkcolour:kotlinforforge-neoforge:6.4.0")
 
     val luaj = "local:luaj-jse:3.0.2"
@@ -147,7 +151,8 @@ dependencies {
     jarJar(implementation("org.apache.commons:commons-compress:$commonsCompressVersion")!!)
 
     // HWID System
-    jarJar(implementation("com.github.oshi:oshi-core:6.9.0")!!)
+    // Minecraft 26.4 supplies OSHI 7 FFM, which conflicts with the OSHI 6 classes.
+    if (mc != "26.4") jarJar(implementation("com.github.oshi:oshi-core:6.9.0")!!)
 
     // Optional integrations. The Fabric jars only provide loader-independent classes
     // (Xaero's API, Baritone API), so they are safe to compile against on NeoForge.
@@ -166,23 +171,27 @@ tasks {
 
     withType<ProcessResources>().configureEach {
         val properties = mapOf(
-            "mod_id" to project.properties["mod_id"].toString(),
-            "mod_version" to project.properties["mod_version"].toString(),
-            "mc_versions_neo" to project.properties["mc_versions_neo"].toString(),
-            "neo_loader_version_range" to project.properties["neo_loader_version_range"].toString(),
-            "mod_name" to project.properties["mod_name"].toString(),
-            "mod_description" to project.properties["mod_description"].toString(),
-            "mod_authors" to project.properties["mod_authors"].toString(),
-            "mod_license" to project.properties["mod_license"].toString()
+            "mod_id" to project.property("mod_id").toString(),
+            "mod_version" to project.property("mod_version").toString(),
+            "mc_versions_neo" to project.property("mc_versions_neo").toString(),
+            "neo_loader_version_range" to project.property("neo_loader_version_range").toString(),
+            "mod_name" to project.property("mod_name").toString(),
+            "mod_description" to project.property("mod_description").toString(),
+            "mod_authors" to project.property("mod_authors").toString(),
+            "mod_license" to project.property("mod_license").toString()
         )
         inputs.properties(properties)
 
         inputs.file(project.buildFile)
-        if (mc == "26.3") filesMatching("neoscripts.mixins.json") {
+        val commonMixins = if (mc == "26.4") "\"CommandsMixin\", \"ScriptComposterMixin\"" else "\"ScriptComposterMixin\""
+        val reliefMixins = if (mc == "26.4") "\"renderer.PlayerReliefMixin\", \"renderer.SkinTextureDownloaderMixin\"" else "\"renderer.PlayerReliefMixin\""
+        inputs.property("minecraftVersion", mc)
+        if (mc != "26.2") filesMatching("neoscripts.mixins.json") {
             filter { line -> line
+                .replace("\"renderer.PlayerReliefMixin\"", reliefMixins)
                 .replace("\"renderer.LuaVkFeaturesMixin\"", "\"renderer.LuaVkFeaturesMixin\", \"renderer.LuaShaderCompilerMixin\"")
                 .replace("\"YggdrasilSessionServiceMixin\",", "")
-                .replace("\"mixins\": [", "\"mixins\": [\"ScriptComposterMixin\",")
+                .replace("\"mixins\": [", "\"mixins\": [$commonMixins,")
                 .replace("\"imgui.RenderPassMixin\"", "\"imgui.RenderPassMixin\", \"imgui.ItemQuadsAccessor\", \"imgui.SdlEventsMixin\"") }
         }
         filesMatching("META-INF/neoforge.mods.toml") {

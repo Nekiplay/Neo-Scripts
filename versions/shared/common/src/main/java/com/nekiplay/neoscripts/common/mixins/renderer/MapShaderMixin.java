@@ -20,7 +20,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //| @Mixin(FirstPersonHandsAndItemsRenderer.class)
 // #endif
 abstract class MapShaderMixin {
+    // #if MC_26_4
+    //| @Inject(method = "submitMap", at = @At("HEAD"))
+    // #else
     @Inject(method = "renderMap", at = @At("HEAD"))
+    // #endif
     // #if MC_26_2
     private void neo$beginMap(PoseStack pose, SubmitNodeCollector collector, int light, ItemStack stack, CallbackInfo ci) {
     // #else
@@ -29,7 +33,11 @@ abstract class MapShaderMixin {
         WorldShaders.beginMapPlane();
     }
 
+    // #if MC_26_4
+    //| @Inject(method = "submitMap", at = @At("RETURN"))
+    // #else
     @Inject(method = "renderMap", at = @At("RETURN"))
+    // #endif
     // #if MC_26_2
     private void neo$endMap(PoseStack pose, SubmitNodeCollector collector, int light, ItemStack stack, CallbackInfo ci) {
     // #else

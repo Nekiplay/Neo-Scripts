@@ -40,14 +40,22 @@ class DynamicContainerMenu(
         if (customSlots != null && customSlots.size >= containerSize) {
             for (idx in 0 until containerSize) {
                 val pos = customSlots[idx]
+                // #if MC_26_4
+                //| addSlot(Slot(container, idx, pos[0], pos[1], Slot.Section.CONTAINER))
+                // #else
                 addSlot(Slot(container, idx, pos[0], pos[1]))
+                // #endif
             }
         } else {
             for (row in 0 until rows) {
                 for (col in 0 until 9) {
                     val idx = col + row * 9
                     if (idx >= containerSize) break
+                    // #if MC_26_4
+                    //| addSlot(Slot(container, idx, containerStartX + col * 18, containerStartY + row * 18, Slot.Section.CONTAINER))
+                    // #else
                     addSlot(Slot(container, idx, containerStartX + col * 18, containerStartY + row * 18))
+                    // #endif
                 }
             }
         }
@@ -59,12 +67,20 @@ class DynamicContainerMenu(
         // 3 rows inventory
         for (row in 0 until 3) {
             for (col in 0 until 9) {
+                // #if MC_26_4
+                //| addSlot(Slot(inv, col + row * 9 + 9, x + col * 18, y + row * 18, Slot.Section.INVENTORY))
+                // #else
                 addSlot(Slot(inv, col + row * 9 + 9, x + col * 18, y + row * 18))
+                // #endif
             }
         }
         // hotbar
         for (col in 0 until 9) {
+            // #if MC_26_4
+            //| addSlot(Slot(inv, col, x + col * 18, y + 58, Slot.Section.HOTBAR))
+            // #else
             addSlot(Slot(inv, col, x + col * 18, y + 58))
+            // #endif
         }
     }
 

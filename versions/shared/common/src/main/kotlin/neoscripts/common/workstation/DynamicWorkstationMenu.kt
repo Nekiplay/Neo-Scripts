@@ -48,12 +48,28 @@ class DynamicWorkstationMenu(
         if (isFurnace) {
             val customSlots = rawId?.let { DynamicWorkstations.getSlots(it) }
             if (customSlots != null && customSlots.size >= 3) {
+                // #if MC_26_4
+                //| addSlot(Slot(craftSlots, 0, customSlots[0][0], customSlots[0][1], Slot.Section.INPUT))
+                // #else
                 addSlot(Slot(craftSlots, 0, customSlots[0][0], customSlots[0][1]))
+                // #endif
+                // #if MC_26_4
+                //| addSlot(Slot(fuelSlots, 0, customSlots[1][0], customSlots[1][1], Slot.Section.FUEL))
+                // #else
                 addSlot(Slot(fuelSlots, 0, customSlots[1][0], customSlots[1][1]))
+                // #endif
                 addSlot(FurnaceResultSlot(playerInventory.player, craftSlots, fuelSlots, resultSlots, 0, customSlots[2][0], customSlots[2][1]))
             } else {
+                // #if MC_26_4
+                //| addSlot(Slot(craftSlots, 0, 56, 17, Slot.Section.INPUT))
+                // #else
                 addSlot(Slot(craftSlots, 0, 56, 17))
+                // #endif
+                // #if MC_26_4
+                //| addSlot(Slot(fuelSlots, 0, 56, 53, Slot.Section.FUEL))
+                // #else
                 addSlot(Slot(fuelSlots, 0, 56, 53))
+                // #endif
                 addSlot(FurnaceResultSlot(playerInventory.player, craftSlots, fuelSlots, resultSlots, 0, 116, 35))
             }
             addStandardInventorySlots(playerInventory, 8, 84)
@@ -63,7 +79,11 @@ class DynamicWorkstationMenu(
         if (isCustom) {
             for (i in 0 until gridSlots) {
                 val pos = customSlots[i]
+                // #if MC_26_4
+                //| addSlot(Slot(craftSlots, i, pos[0], pos[1], Slot.Section.INPUT))
+                // #else
                 addSlot(Slot(craftSlots, i, pos[0], pos[1]))
+                // #endif
             }
             val rPos = customSlots[gridSlots]
             addSlot(ResultSlot(playerInventory.player, craftSlots, resultSlots, 0, rPos[0], rPos[1]))
@@ -74,7 +94,11 @@ class DynamicWorkstationMenu(
             for (row in 0 until 5) {
                 for (col in 0 until 5) {
                     val idx = col + row * 5
+                    // #if MC_26_4
+                    //| addSlot(Slot(craftSlots, idx, 8 + col * 18, 18 + row * 18, Slot.Section.INPUT))
+                    // #else
                     addSlot(Slot(craftSlots, idx, 8 + col * 18, 18 + row * 18))
+                    // #endif
                 }
             }
             addSlot(ResultSlot(playerInventory.player, craftSlots, resultSlots, 0, 134, 45))
@@ -85,7 +109,11 @@ class DynamicWorkstationMenu(
             for (row in 0 until 3) {
                 for (col in 0 until 3) {
                     val idx = col + row * 3
+                    // #if MC_26_4
+                    //| addSlot(Slot(craftSlots, idx, 30 + col * 18, 17 + row * 18, Slot.Section.INPUT))
+                    // #else
                     addSlot(Slot(craftSlots, idx, 30 + col * 18, 17 + row * 18))
+                    // #endif
                 }
             }
             addStandardInventorySlots(playerInventory, 8, 84)
@@ -96,11 +124,19 @@ class DynamicWorkstationMenu(
     private fun addStandardInventorySlots(inv: Inventory, x: Int, y: Int) {
         for (row in 0 until 3) {
             for (col in 0 until 9) {
+                // #if MC_26_4
+                //| addSlot(Slot(inv, col + row * 9 + 9, x + col * 18, y + row * 18, Slot.Section.INVENTORY))
+                // #else
                 addSlot(Slot(inv, col + row * 9 + 9, x + col * 18, y + row * 18))
+                // #endif
             }
         }
         for (col in 0 until 9) {
+            // #if MC_26_4
+            //| addSlot(Slot(inv, col, x + col * 18, y + 58, Slot.Section.HOTBAR))
+            // #else
             addSlot(Slot(inv, col, x + col * 18, y + 58))
+            // #endif
         }
     }
 
@@ -260,7 +296,11 @@ class DynamicWorkstationMenu(
         craftSlots: CraftingContainer,
         private val resultSlots: ResultContainer,
         slot: Int, x: Int, y: Int
+    // #if MC_26_4
+    //| ) : Slot(resultSlots, slot, x, y, Slot.Section.RESULT) {
+    // #else
     ) : Slot(resultSlots, slot, x, y) {
+    // #endif
         private val craftSlotsRef = craftSlots
         override fun mayPlace(stack: ItemStack): Boolean = false
         override fun isFake(): Boolean = true
@@ -286,7 +326,11 @@ class DynamicWorkstationMenu(
         private val fuelSlots: Container,
         private val resultSlots: ResultContainer,
         slot: Int, x: Int, y: Int
+    // #if MC_26_4
+    //| ) : Slot(resultSlots, slot, x, y, Slot.Section.RESULT) {
+    // #else
     ) : Slot(resultSlots, slot, x, y) {
+    // #endif
         override fun mayPlace(stack: ItemStack): Boolean = false
         override fun isFake(): Boolean = true
         override fun onTake(player: Player, stack: ItemStack) {

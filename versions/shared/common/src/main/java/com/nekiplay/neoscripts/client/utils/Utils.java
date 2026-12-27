@@ -9,7 +9,11 @@ import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.scores.*;
+// #if MC_26_4
+//| import oshi.ffm.SystemInfo;
+// #else
 import oshi.SystemInfo;
+// #endif
 import oshi.hardware.CentralProcessor;
 import oshi.hardware.ComputerSystem;
 import oshi.hardware.HardwareAbstractionLayer;

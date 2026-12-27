@@ -1125,7 +1125,11 @@ object DynamicContent {
                 "sword" -> props.sword(material, damage, speed)
                 "paxel" -> {
                     // Мульти-инструмент: комбинирует pickaxe/axe/shovel/hoe
+                    // #if MC_26_4
+                    //| val lookup = BuiltInRegistries.BLOCK
+                    // #else
                     val lookup = BuiltInRegistries.acquireBootstrapRegistrationLookup(BuiltInRegistries.BLOCK)
+                    // #endif
                     val rules = listOf(
                         Tool.Rule.deniesDrops(lookup.getOrThrow(material.incorrectBlocksForDrops())),
                         Tool.Rule.minesAndDrops(lookup.getOrThrow(BlockTags.MINEABLE_WITH_PICKAXE), speed),

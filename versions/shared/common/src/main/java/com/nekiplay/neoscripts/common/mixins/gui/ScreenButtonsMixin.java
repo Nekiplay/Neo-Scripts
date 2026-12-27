@@ -11,8 +11,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Screen.class)
 public abstract class ScreenButtonsMixin {
     @Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At(value = "INVOKE",
+            // #if MC_26_4
+            //| target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;extractDeferredElements()V"))
+            // #else
             target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;extractDeferredElements(IIF)V"))
+            // #endif
+    // #if MC_26_4
+    //| private void neoscripts$buttons(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+    // #else
     private void neoscripts$buttons(GuiGraphicsExtractor graphics, int x, int y, float delta, CallbackInfo ci) {
+    // #endif
+        // #if MC_26_4
+        //| GuiButtons.render((Screen)(Object)this, graphics, graphics.mouseX(), graphics.mouseY());
+        // #else
         GuiButtons.render((Screen)(Object)this, graphics, x, y);
+        // #endif
     }
 }

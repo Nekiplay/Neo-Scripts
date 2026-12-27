@@ -204,14 +204,22 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
                     val gp = rp.partialProfile()
                     val t = tableOf()
                     val idArr = tableOf()
+                    // #if MC_26_4
+                    //| gp.id.let {
+                    // #else
                     gp.id?.let {
+                    // #endif
                         idArr.set(1, valueOf((it.mostSignificantBits shr 32).toInt()))
                         idArr.set(2, valueOf(it.mostSignificantBits.toInt()))
                         idArr.set(3, valueOf((it.leastSignificantBits shr 32).toInt()))
                         idArr.set(4, valueOf(it.leastSignificantBits.toInt()))
                     }
                     t.set("id", idArr)
+                    // #if MC_26_4
+                    //| t.set("name", valueOf(gp.name))
+                    // #else
                     t.set("name", valueOf(gp.name ?: ""))
+                    // #endif
                     val propsT = tableOf()
                     var idx = 1
                     for (entry in gp.properties.entries()) {

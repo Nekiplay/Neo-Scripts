@@ -5,7 +5,6 @@ import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.vertex.*;
 // #if MC_26_3
-//| import com.mojang.renderpearl.api.vertex.*;
 //| import com.mojang.renderpearl.api.pipeline.*;
 // #endif
 import net.minecraft.client.model.geom.builders.UVPair;
@@ -194,7 +193,11 @@ public final class LuaPostEffects {
         // Every Lua post pass writes one RGBA8 attachment, including passes without blending.
         builder.withColorTargetState(blend ? new ColorTargetState(BlendFunction.TRANSLUCENT) : ColorTargetState.DEFAULT);
         if (stages.containsKey("vertex")) builder.withVertexShader(id);
+        // #if MC_26_4
+        //| else builder.withVertexShader("core/screentriangle");
+        // #else
         else builder.withVertexShader("core/screenquad");
+        // #endif
         return new Program(builder.build(), depth, scene, params, new LuaNativeStages(key), null);
     }
 
@@ -202,6 +205,8 @@ public final class LuaPostEffects {
         if (images == null) return;
         // #if MC_26_2
         images.forEach((name, texture) -> pass.bindTexture(name, texture.getTextureView(), texture.getSampler()));
+        // #elif MC_26_4
+        //| images.forEach((name, texture) -> pass.setUniform(name, texture.textureView(), texture.sampler()));
         // #else
         //| images.forEach((name, texture) -> pass.setUniform(name, texture.getTextureView(), texture.getSampler()));
         // #endif
@@ -228,6 +233,13 @@ public final class LuaPostEffects {
                             ? key.stages().get(type == ShaderType.VERTEX ? "vertex" : "fragment")
                             : manager.getShader(id, type));
             if (!compiled.isValid()) throw new IllegalArgumentException("Invalid pipeline, see client log");
+        // #elif MC_26_4
+        //| try (var source = new ScriptShaderSource(key.stages())) {
+        //|     var compiled = RenderSystem.getPipelineBuilder().compilePipeline(program.pipeline, net.minecraft.client.renderer.RenderPassLayouts.COLOR_ONLY.subpass(0), source, Runnable::run)
+        //|             .join().finishCompile();
+        //|     if (compiled == null) throw new IllegalArgumentException("Invalid pipeline, see client log");
+        //|     var previous = compiledPrograms.put(program, compiled);
+        //|     if (previous != null) previous.close();
         // #else
         //| try (var source = new ScriptShaderSource(key.stages())) {
         //|     var compiled = RenderSystem.getDevice().compilePipeline(program.pipeline, source, Runnable::run)
@@ -301,7 +313,11 @@ public final class LuaPostEffects {
                             net.minecraft.client.renderer.texture.AbstractTexture output) {
         var program = surfaces.get(stage);
         var encoder = RenderSystem.getDevice().createCommandEncoder();
+        // #if MC_26_4
+        //| try (var pass = encoder.createRenderPass(() -> "Lua " + stage, net.minecraft.client.renderer.RenderPassLayouts.COLOR_ONLY, output.textureView(), Optional.of(new Vector4f(0f)))) {
+        // #else
         try (var pass = encoder.createRenderPass(() -> "Lua " + stage, output.getTextureView(), Optional.of(new Vector4f(0f)))) {
+        // #endif
             // #if MC_26_2
             pass.setPipeline(program.pipeline);
             // #else
@@ -310,6 +326,8 @@ public final class LuaPostEffects {
             RenderSystem.bindDefaultUniforms(pass);
             // #if MC_26_2
             pass.bindTexture("InSampler", input.getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            // #elif MC_26_4
+            //| pass.setUniform("InSampler", input.textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             // #else
             //| pass.setUniform("InSampler", input.getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             // #endif
@@ -379,7 +397,11 @@ public final class LuaPostEffects {
             pixels.setPixel(0, 0, -1);
             whiteMaskTexture = new DynamicTexture(() -> "NeoScripts hand mask white", pixels);
             var id = Identifier.fromNamespaceAndPath("neoscripts", "hand_mask_white");
+            // #if MC_26_4
+            //| whiteMaskTexture.register(Minecraft.getInstance().getTextureManager(), id);
+            // #else
             Minecraft.getInstance().getTextureManager().register(id, whiteMaskTexture);
+            // #endif
             return id;
         }
         return Identifier.fromNamespaceAndPath("neoscripts", "hand_mask_white");
@@ -428,7 +450,11 @@ public final class LuaPostEffects {
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             renderInto(encoder, heldPrepass, silhouetteMask, heldIntermediate, null, null, null, true);
             renderInto(encoder, held, heldIntermediate, scratch, silhouetteMask, imagesByProgram.get(held), null, true);
+            // #if MC_26_4
+            //| scratch.blitAndBlendToTexture(main.getColorTextureView());
+            // #else
             scratch.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
+            // #endif
         }
     }
 
@@ -466,7 +492,11 @@ public final class LuaPostEffects {
     private static void compositeSilhouette(Program program) {
         var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         drawPass(program, silhouetteMask);
+        // #if MC_26_4
+        //| scratch.blitAndBlendToTexture(main.getColorTextureView());
+        // #else
         scratch.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
+        // #endif
     }
 
     // Render directly into our mask with the hand projection still active. The vanilla
@@ -519,10 +549,16 @@ public final class LuaPostEffects {
         var indexBuffer = indices.getBuffer(count);
         var transforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                     // #if MC_26_4
+                     //| () -> "Lua silhouette", net.minecraft.client.renderer.RenderPassLayouts.COLOR_DEPTH, silhouetteMask.getColorTextureView(), Optional.empty(),
+                     // #else
                      () -> "Lua silhouette", silhouetteMask.getColorTextureView(), Optional.empty(),
+                     // #endif
                      silhouetteMask.getDepthTextureView(), OptionalDouble.empty())) {
             // #if MC_26_2
             pass.setPipeline(pipeline);
+            // #elif MC_26_4
+            //| pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
             // #else
             //| pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
             // #endif
@@ -530,6 +566,8 @@ public final class LuaPostEffects {
             pass.setUniform("DynamicTransforms", transforms);
             // #if MC_26_2
             pass.bindTexture("Sampler0", texture.getTextureView(), texture.getSampler());
+            // #elif MC_26_4
+            //| pass.setUniform("Sampler0", texture.textureView(), texture.sampler());
             // #else
             //| pass.setUniform("Sampler0", texture.getTextureView(), texture.getSampler());
             // #endif
@@ -623,7 +661,11 @@ public final class LuaPostEffects {
                     var rect = new float[]{0f, 0f, main.width, main.height};
                     renderInto(encoder, effect.program, main, scratch, main, effect.images,
                             uniformData(rect, 0f, effect.params, effect.color), true);
+                    // #if MC_26_4
+                    //| scratch.blitAndBlendToTexture(main.getColorTextureView());
+                    // #else
                     scratch.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
+                    // #endif
                 } else {
                     // Snapshot before blending so neither sampler reads the active attachment.
                     encoder.copyTextureToTexture(main.getColorTexture(), scratch.getColorTexture(),
@@ -679,7 +721,11 @@ public final class LuaPostEffects {
                 renderInto(encoder, pass.program, uiLayer, scratch, main, pass.images,
                         uniformData(fullRect, 0f, pass.params, pass.color), true);
                 // Keep the straight-alpha result in scratch so alpha blends over the frame.
+                // #if MC_26_4
+                //| scratch.blitAndBlendToTexture(main.getColorTextureView());
+                // #else
                 scratch.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
+                // #endif
                 return;
             }
             TextureTarget base = uiLayer;
@@ -697,7 +743,11 @@ public final class LuaPostEffects {
             for (var effect : effects) if (!effect.under)
                 renderEffect(encoder, effect, base, uiComposite, main);
             renderInto(encoder, resolve2D(), uiComposite, uiLayer, null, null, null, true);
+            // #if MC_26_4
+            //| uiLayer.blitAndBlendToTexture(main.getColorTextureView());
+            // #else
             uiLayer.blitAndBlendToTexture(main.getColorTextureView(), main.getDepthTextureView());
+            // #endif
         } catch (RuntimeException e) {
             com.mojang.logging.LogUtils.getLogger().error("2D shader pass failed", e);
         }
@@ -799,7 +849,11 @@ public final class LuaPostEffects {
         if (program.params) write2DParams(encoder, params);
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         Optional<Vector4fc> clearColor = clear ? Optional.of(new Vector4f(0.0f)) : Optional.empty();
+        // #if MC_26_4
+        //| try (var pass = encoder.createRenderPass(() -> "Lua post effect", net.minecraft.client.renderer.RenderPassLayouts.COLOR_ONLY, output.getColorTextureView(), clearColor)) {
+        // #else
         try (var pass = encoder.createRenderPass(() -> "Lua post effect", output.getColorTextureView(), clearColor)) {
+        // #endif
             // #if MC_26_2
             pass.setPipeline(program.pipeline);
             // #else

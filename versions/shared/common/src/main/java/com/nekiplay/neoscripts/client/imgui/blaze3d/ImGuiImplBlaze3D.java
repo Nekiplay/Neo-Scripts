@@ -27,6 +27,9 @@ import com.mojang.blaze3d.pipeline.*;
 // #else
 //| import com.mojang.renderpearl.api.pipeline.*;
 // #endif
+// #if MC_26_4
+//| import com.mojang.blaze3d.pipeline.RenderPipeline;
+// #endif
 import com.mojang.blaze3d.platform.BlendFactor;
 import com.mojang.blaze3d.platform.PolygonMode;
 import com.mojang.blaze3d.shaders.UniformType;
@@ -97,6 +100,9 @@ public class ImGuiImplBlaze3D {
             LOGGER.warn("ImGui pipeline is invalid, clearing cache and recreating...");
             RenderSystem.getDevice().clearPipelineCache();
             createPipeline();
+        // #elif MC_26_4
+        //| } else {
+        //|     compiledPipeline = RenderSystem.getCompiledPipelineNullable(renderPipeline, net.minecraft.client.renderer.RenderPassLayouts.COLOR_ONLY.subpass(0));
         // #else
         //| } else {
         //|     compiledPipeline = RenderSystem.getCompiledPipelineNullable(renderPipeline);
@@ -143,6 +149,8 @@ public class ImGuiImplBlaze3D {
         if (!compiledPipeline.isValid()) {
             LOGGER.error("Failed to compile ImGui pipeline! Shaders may be missing from resources.");
         }
+        // #elif MC_26_4
+        //| compiledPipeline = RenderSystem.getCompiledPipelineNullable(renderPipeline, net.minecraft.client.renderer.RenderPassLayouts.COLOR_ONLY.subpass(0));
         // #else
         //| compiledPipeline = RenderSystem.getCompiledPipelineNullable(renderPipeline);
         // #endif

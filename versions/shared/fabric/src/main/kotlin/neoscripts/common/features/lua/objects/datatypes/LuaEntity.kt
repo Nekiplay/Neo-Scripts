@@ -230,7 +230,11 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
                     val profile = entity.gameProfile
                     val textures: Collection<Property> = profile.properties().get("textures")
                     for (entry in textures) {
+                        // #if MC_26_4
+                        //| run {
+                        // #else
                         if (entry.value() != null) {
+                        // #endif
                             return valueOf(entry.value())
                         }
                     }

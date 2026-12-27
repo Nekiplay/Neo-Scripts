@@ -9,7 +9,6 @@ import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 // #if MC_26_3
-//| import com.mojang.renderpearl.api.vertex.*;
 //| import com.mojang.renderpearl.api.pipeline.*;
 // #endif
 import net.minecraft.client.Minecraft;

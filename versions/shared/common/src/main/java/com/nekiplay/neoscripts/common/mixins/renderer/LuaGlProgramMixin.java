@@ -8,7 +8,11 @@ import com.mojang.blaze3d.opengl.GlProgram;
 
 @Mixin(GlProgram.class)
 abstract class LuaGlProgramMixin {
+    // #if MC_26_4
+    //| @ModifyArg(method = "link", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL33C;glLinkProgram(I)V"), index = 0)
+    // #else
     @ModifyArg(method = "link", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/opengl/GlStateManager;glLinkProgram(I)V"), index = 0)
+    // #endif
     private static int neo$attach(int program) {
         LuaNativeStages.attach(program);
         return program;

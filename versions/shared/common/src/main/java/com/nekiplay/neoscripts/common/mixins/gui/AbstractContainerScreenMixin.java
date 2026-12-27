@@ -22,11 +22,15 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
         super(title);
     }
 
+    // #if MC_26_4
+    //| // 26.4 moved mouse actions to individual slot widgets.
+    // #else
     // Bundle hover and scroll handlers send selection packets independently of slotClicked.
     @Inject(method = "addItemSlotMouseAction", at = @At("HEAD"), cancellable = true)
     private void neoscripts$skipNetworkActions(CallbackInfo ci) {
         if (this instanceof LocalMenuScreen) ci.cancel();
     }
+    // #endif
 
     @Inject(method = "removed", at = @At("HEAD"), cancellable = true)
     private void neoscripts$removed(CallbackInfo ci) {
@@ -50,9 +54,18 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
     }
 
     // The MouseButtonEvent overload delegates here after converting the button code.
+    // #if MC_26_4
+    //| @Inject(method = "slotClicked(Lnet/minecraft/client/gui/components/inventory/SlotWidget;IILnet/minecraft/world/inventory/ContainerInput;)V",
+    // #else
     @Inject(method = "slotClicked(Lnet/minecraft/world/inventory/Slot;IILnet/minecraft/world/inventory/ContainerInput;)V",
+    // #endif
             at = @At("HEAD"), cancellable = true)
+    // #if MC_26_4
+    //| private void neoscripts$onSlotClickHead(net.minecraft.client.gui.components.inventory.SlotWidget widget, int slotId, int buttonNum, ContainerInput containerInput, CallbackInfo ci) {
+    //|     Slot slot = widget == null ? null : widget.slot();
+    // #else
     private void neoscripts$onSlotClickHead(Slot slot, int slotId, int buttonNum, ContainerInput containerInput, CallbackInfo ci) {
+    // #endif
         if (this instanceof LocalMenuScreen local) {
             ci.cancel();
             local.getLocalWindow().slotClick(slot == null ? slotId : slot.index, buttonNum, containerInput);

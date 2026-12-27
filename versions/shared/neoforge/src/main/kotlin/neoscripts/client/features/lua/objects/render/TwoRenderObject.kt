@@ -243,7 +243,11 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
 
                 // Создаем идентификатор
                 val identifier = Identifier.fromNamespaceAndPath("neoscripts", "texture_${scriptCacheId}_${textureCounter.get()}")
+                // #if MC_26_4
+                //| texture.register(mc.textureManager, identifier)
+                // #else
                 mc.textureManager.register(identifier, texture)
+                // #endif
 
                 // Сохраняем в кэш текущего скрипта
                 scriptCache[path] = identifier

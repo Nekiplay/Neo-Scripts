@@ -170,7 +170,11 @@ public class ItemUtils {
             stack.set(DataComponents.CUSTOM_MODEL_DATA, customModel);
         }
         if (displayName.isBlank() && lore.isEmpty()) {
+             // #if MC_26_4
+             //| tooltip = new net.minecraft.world.item.component.TooltipDisplay(tooltip.splitLines(), true, tooltip.hiddenComponents());
+             // #else
              tooltip = new net.minecraft.world.item.component.TooltipDisplay(true, tooltip.hiddenComponents());
+             // #endif
          }
         stack.set(DataComponents.TOOLTIP_DISPLAY, tooltip);
         return stack;

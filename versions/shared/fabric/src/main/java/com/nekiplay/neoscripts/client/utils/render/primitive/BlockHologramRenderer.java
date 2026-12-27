@@ -36,7 +36,11 @@ public final class BlockHologramRenderer implements PrimitiveRenderer<BlockHolog
         PoseStack pose = MatrixHelper.toStack(positionMatrix);
 
         @SuppressWarnings("deprecation")
+        // #if MC_26_4
+        //| GpuTextureView blocksAtlasTexture = MINECRAFT.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
+        // #else
         GpuTextureView blocksAtlasTexture = MINECRAFT.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+        // #endif
         GpuSampler sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.NEAREST, true);
         VertexConsumer buffer = Renderer.getBuffer(RenderPipelines.TRANSLUCENT_BLOCK, TextureSetup.singleTextureWithLightmap(blocksAtlasTexture, sampler), state.alpha());
         QuadEmitter quadEmitter = net.fabricmc.fabric.api.client.renderer.v1.Renderer.get().quadEmitter(quad -> {

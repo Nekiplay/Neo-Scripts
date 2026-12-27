@@ -1,7 +1,12 @@
 package com.nekiplay.neoscripts.server.features.commands.impl
 
 import com.mojang.brigadier.CommandDispatcher
+// #if MC_26_4
+//| import net.minecraft.commands.arguments.StringArgument as StringArgumentType
+//| import net.minecraft.commands.suggestions.SuggestionProviders
+// #else
 import com.mojang.brigadier.arguments.StringArgumentType
+// #endif
 import com.mojang.brigadier.suggestion.SuggestionProvider
 import com.mojang.brigadier.suggestion.Suggestions
 import com.mojang.brigadier.suggestion.SuggestionsBuilder
@@ -22,17 +27,19 @@ import java.util.concurrent.CompletableFuture
 
 
 object LuaCommand {
-    private val SCRIPT_SUGGESTION_PROVIDER = SuggestionProvider<CommandSourceStack> { _, builder ->
-        suggestScriptFiles(builder)
+    private fun serverSuggestions(
+        provide: (SuggestionsBuilder) -> CompletableFuture<Suggestions>
+    ): SuggestionProvider<CommandSourceStack> {
+        // #if MC_26_4
+        //| return SuggestionProviders.serverOnly { _, _, builder -> provide(builder) }
+        // #else
+        return SuggestionProvider { _, builder -> provide(builder) }
+        // #endif
     }
 
-    private val SOURCE_SCRIPT_SUGGESTION_PROVIDER = SuggestionProvider<CommandSourceStack> { _, builder ->
-        suggestSourceFiles(builder)
-    }
-
-    private val LOADED_SCRIPT_SUGGESTION_PROVIDER = SuggestionProvider<CommandSourceStack> { _, builder ->
-        suggestLoadedScripts(builder)
-    }
+    private val SCRIPT_SUGGESTION_PROVIDER = serverSuggestions(::suggestScriptFiles)
+    private val SOURCE_SCRIPT_SUGGESTION_PROVIDER = serverSuggestions(::suggestSourceFiles)
+    private val LOADED_SCRIPT_SUGGESTION_PROVIDER = serverSuggestions(::suggestLoadedScripts)
 
     private fun scriptsDir(): File {
         return ServerMain.scriptsDir
@@ -45,7 +52,11 @@ object LuaCommand {
 
     fun register(dispatcher: CommandDispatcher<CommandSourceStack>, registryAccess: CommandBuildContext) {
         val sluaCommand = Commands.literal("slua")
+            // #if MC_26_4
+            //| .requires(com.nekiplay.neoscripts.common.CommandTree.requirement(true))
+            // #else
             .requires { source -> source.permissions().hasPermission(Permissions.COMMANDS_ADMIN) }
+            // #endif
             .then(Commands.literal("load")
                 .then(Commands.argument("filename", StringArgumentType.string())
                     .suggests(SCRIPT_SUGGESTION_PROVIDER)

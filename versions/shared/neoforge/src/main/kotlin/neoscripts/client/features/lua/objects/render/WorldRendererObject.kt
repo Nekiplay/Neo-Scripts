@@ -901,7 +901,11 @@ void main() {
                 )
 
                 val identifier = Identifier.fromNamespaceAndPath("neoscripts", "texture_${scriptCacheId}_${TwoRenderObject.Companion.textureCounter.get()}")
+                // #if MC_26_4
+                //| texture.register(mc.textureManager, identifier)
+                // #else
                 mc.textureManager.register(identifier, texture)
+                // #endif
 
                 scriptCache[path] = identifier
 

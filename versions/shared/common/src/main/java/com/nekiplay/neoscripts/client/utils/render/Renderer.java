@@ -72,33 +72,74 @@ public class Renderer {
     }
 
     protected static void executeDraws() {
-        ProfilerFiller profiler = Profiler.get();
-
-        // Upload vertex buffer
-        profiler.push("skyblockerRendererUpload");
-        VERTEX_BUFFER.upload();
-
-        // Dispatch draws
-        profiler.popPush("skyblockerRendererDraw");
-        dispatchDraws();
-
-        // Clean up state
-        profiler.popPush("skyblockerRendererEndFrame");
-        VERTEX_BUFFER.endDraw();
-        VERTEX_BUFFER.endFrame();
-        DRAWS.clear();
-
-        profiler.pop();
+        uploadDraws();
+        try {
+            drawUploaded(null);
+        } finally {
+            finishFrame();
+        }
     }
 
-    private static void dispatchDraws() {
-        applyViewOffsetZLayering();
+    // RenderPearl forbids the buffer copies performed by upload() inside a render pass.
+    protected static void uploadDraws() {
+        ProfilerFiller profiler = Profiler.get();
+        profiler.push("skyblockerRendererUpload");
+        try {
+            VERTEX_BUFFER.upload();
+        } finally {
+            profiler.pop();
+        }
+    }
 
+    protected static void drawUploaded(@Nullable RenderPass activePass) {
+        ProfilerFiller profiler = Profiler.get();
+        profiler.push("skyblockerRendererDraw");
+        try {
+            dispatchDraws(activePass);
+        } finally {
+            profiler.pop();
+        }
+    }
+
+    // endFrame creates GPU fences, so the render pass must already be closed.
+    protected static void finishFrame() {
+        ProfilerFiller profiler = Profiler.get();
+        profiler.push("skyblockerRendererEndFrame");
+        try {
+            VERTEX_BUFFER.endFrame();
+        } finally {
+            DRAWS.clear();
+            profiler.pop();
+        }
+    }
+
+    private static void dispatchDraws(@Nullable RenderPass activePass) {
+        if (DRAWS.isEmpty()) return;
+        applyViewOffsetZLayering();
+        try {
+            if (activePass != null) {
+                // The caller owns the pass and will close it after the event.
+                drawAll(activePass);
+            } else {
+                try (RenderPass pass = createPass()) {
+                    drawAll(pass);
+                }
+            }
+        } finally {
+            unapplyViewOffsetZLayering();
+        }
+    }
+
+    private static RenderPass createPass() {
         RenderTarget mainRenderTarget = CLIENT.gameRenderer.mainRenderTarget();
-        try (RenderPass renderPass = RenderSystem.getDevice()
+        return RenderSystem.getDevice()
                 .createCommandEncoder()
                 .createRenderPass(
+                        // #if MC_26_4
+                        //| () -> "Skyblocker Level Rendering", net.minecraft.client.renderer.RenderPassLayouts.COLOR_DEPTH,
+                        // #else
                         () -> "Skyblocker Level Rendering",
+                        // #endif
                         mainRenderTarget.getColorTextureView(),
                         Optional.empty(),
                         // #if MC_26_2
@@ -107,15 +148,14 @@ public class Renderer {
                         //| mainRenderTarget.getDepthTextureView(),
                         // #endif
                         OptionalDouble.empty()
-                )) {
-            RenderSystem.bindDefaultUniforms(renderPass);
+                );
+    }
 
-            for (Draw draw : DRAWS) {
-                draw(draw, renderPass);
-            }
+    private static void drawAll(RenderPass renderPass) {
+        RenderSystem.bindDefaultUniforms(renderPass);
+        for (Draw draw : DRAWS) {
+            draw(draw, renderPass);
         }
-
-        unapplyViewOffsetZLayering();
     }
 
     private static void draw(Draw draw, RenderPass renderPass) {
@@ -127,6 +167,8 @@ public class Renderer {
 
         // #if MC_26_2
         renderPass.setPipeline(draw.pipeline);
+        // #elif MC_26_4
+        //| renderPass.setPipeline(RenderSystem.getCompiledPipeline(draw.pipeline, renderPass.activeSubpass()));
         // #else
         //| renderPass.setPipeline(RenderSystem.getCompiledPipeline(draw.pipeline));
         // #endif

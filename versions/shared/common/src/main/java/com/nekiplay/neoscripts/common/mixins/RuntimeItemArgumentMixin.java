@@ -18,9 +18,17 @@ import java.util.concurrent.CompletableFuture;
 @Mixin(ItemArgument.class)
 abstract class RuntimeItemArgumentMixin {
     // Only resolve exact custom IDs. Vanilla still parses selectors and counts and checks permissions.
+    // #if MC_26_4
+    //| @Inject(method = "parse(Lcom/mojang/brigadier/StringReader;Lnet/minecraft/commands/ParseContext;)Lnet/minecraft/commands/arguments/item/ItemInput;",
+    // #else
     @Inject(method = "parse(Lcom/mojang/brigadier/StringReader;)Lnet/minecraft/commands/arguments/item/ItemInput;",
+    // #endif
             at = @At("HEAD"), cancellable = true)
+    // #if MC_26_4
+    //| private void neo$parseItem(StringReader reader, net.minecraft.commands.ParseContext parseContext, CallbackInfoReturnable<ItemInput> ci) {
+    // #else
     private void neo$parseItem(StringReader reader, CallbackInfoReturnable<ItemInput> ci) {
+    // #endif
         if (RuntimeItems.ids().isEmpty()) return;
         String token = reader.getRemaining();
         int end = token.indexOf(' ');
