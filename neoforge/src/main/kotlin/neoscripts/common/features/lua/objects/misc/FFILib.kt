@@ -1,10 +1,8 @@
 package com.nekiplay.neoscripts.common.features.lua.objects.misc
 
-import com.sun.jna.Callback
 import com.sun.jna.Memory
 import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
-import com.sun.jna.CallbackReference
 import org.luaj.vm2.LuaNumber
 import org.luaj.vm2.LuaString
 import com.sun.jna.Function as JnaFunction
@@ -17,6 +15,9 @@ import org.luaj.vm2.lib.ThreeArgFunction
 import org.luaj.vm2.lib.TwoArgFunction
 import org.luaj.vm2.lib.VarArgFunction
 import org.luaj.vm2.LuaError
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
+import java.lang.foreign.Linker
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
@@ -28,12 +29,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.collections.iterator
 import kotlin.text.iterator
 
+private typealias NativeCallback = java.util.function.Function<Array<Any>, Any?>
+
 class FFILib : LuaTable() {
 
     private val declarations = CDeclarations()
     private val typeRegistry = declarations.types
     private val loadedLibraries = ConcurrentHashMap<String, NativeLibrary>()
-    private val callbackCache = ConcurrentHashMap<Long, WeakReference<Callback>>()
     private val gcEntries = ConcurrentHashMap<Long, Pair<Pointer, LuaValue>>()
     private val metatypeRegistry = ConcurrentHashMap<String, LuaTable>()
     private var debugMode = AtomicBoolean(false)
@@ -147,104 +149,63 @@ class FFILib : LuaTable() {
         }
     }
 
+    // The pointer owns the stub and the Lua closure. The native stub must not
+    // retain the Lua environment through a cycle back to its own automatic arena.
+    private class CallbackPointer(
+        val stub: MemorySegment,
+        val target: NativeCallback
+    ) : Pointer(stub.address())
+
+    private class CallbackBridge(target: NativeCallback, type: CType) : NativeCallback {
+        private val reference = WeakReference(target)
+        private val zero: Any? = when (val layout = type.layout) {
+            null -> null
+            ValueLayout.ADDRESS -> MemorySegment.NULL
+            ValueLayout.JAVA_BOOLEAN -> false
+            ValueLayout.JAVA_BYTE -> 0.toByte()
+            ValueLayout.JAVA_SHORT -> 0.toShort()
+            ValueLayout.JAVA_INT -> 0
+            ValueLayout.JAVA_LONG -> 0L
+            ValueLayout.JAVA_FLOAT -> 0f
+            ValueLayout.JAVA_DOUBLE -> 0.0
+            else -> Arena.ofAuto().allocate(layout)
+        }
+
+        // An exception escaping a Java upcall can terminate the JVM.
+        override fun apply(args: Array<Any>): Any? {
+            val target = reference.get() ?: return zero
+            return try {
+                target.apply(args)
+            } catch (failure: Throwable) {
+                System.err.println("[FFI] Callback failed: ${failure.message}")
+                zero
+            }
+        }
+    }
+
     inner class CallbackFunction : TwoArgFunction() {
         override fun call(proto: LuaValue, func: LuaValue): LuaValue {
-            val luaFunc = func
-            val protoStr = proto.checkjstring()
-
-            val returnType = parseCallbackReturnType(protoStr)
-            val argTypes = parseCallbackArgTypes(protoStr)
-
-            val callbackObj = createCallback(returnType, argTypes, luaFunc)
-
-            val ptr = CallbackReference.getFunctionPointer(callbackObj)
-            callbackCache[ptr.hashCode().toLong()] = WeakReference(callbackObj)
-
-            val ptrType = typeRegistry["ptr"]!!
-            return CData(ptr, ptrType, this@FFILib)
-        }
-
-        private fun createCallback(returnType: CType?, argTypes: List<CType>, luaFunc: LuaValue): Callback {
-            val ffi = this@FFILib
-
-            val arg0Type = argTypes.getOrNull(0)?.name
-            val arg1Type = argTypes.getOrNull(1)?.name
-            val arg2Type = argTypes.getOrNull(2)?.name
-
-            return when (argTypes.size) {
-                0 -> object : Callback {
-                    fun invoke(): Unit = invokeCallbackVoid(emptyList(), returnType, luaFunc, ffi)
+            val lua = func.checkfunction()
+            return try {
+                val sig = declarations.callback(proto.checkjstring())
+                val descriptor = sig.descriptor()
+                val target = NativeCallback { args ->
+                    val values = Array(args.size) { i -> fromNative(sig.argTypes[i], args[i]) }
+                    val result = lua.invoke(varargsOf(values)).arg1()
+                    if (sig.returnType.layout == null) null
+                    else toNative(null, sig.returnType, result, "callback result")
                 }
-                1 -> {
-                    if (arg0Type == "ptr") {
-                        object : Callback {
-                            fun invoke(a1: Pointer): Unit = invokeCallbackVoid(listOf(a1), returnType, luaFunc, ffi)
-                        }
-                    } else {
-                        object : Callback {
-                            fun invoke(a1: Int): Unit = invokeCallbackVoid(listOf(a1.toLong()), returnType, luaFunc, ffi)
-                        }
-                    }
-                }
-                2 -> object : Callback {
-                    @Suppress("UNCHECKED_CAST")
-                    fun invoke(a1: Pointer, a2: Pointer): Unit = invokeCallbackVoid(listOf(a1, a2), returnType, luaFunc, ffi)
-                }
-                3 -> object : Callback {
-                    @Suppress("UNCHECKED_CAST")
-                    fun invoke(a1: Pointer, a2: Pointer, a3: Pointer): Unit = invokeCallbackVoid(listOf(a1, a2, a3), returnType, luaFunc, ffi)
-                }
-                else -> object : Callback {
-                    @Suppress("UNCHECKED_CAST")
-                    fun invoke(a1: Pointer, a2: Pointer, a3: Pointer, a4: Pointer): Unit = invokeCallbackVoid(listOf(a1, a2, a3, a4), returnType, luaFunc, ffi)
-                }
-            }
-        }
-
-        private fun invokeCallbackVoid(args: List<Any>, returnType: CType?, luaFunc: LuaValue, ffi: FFILib) {
-            val luaArgs = args.map { convertArgToLua(it, null, ffi) }
-
-            try {
-                when (luaArgs.size) {
-                    0 -> luaFunc.call()
-                    1 -> luaFunc.call(luaArgs[0])
-                    else -> luaFunc.call(luaArgs[0], luaArgs[1])
-                }
+                val bridge = CallbackBridge(target, sig.returnType)
+                val handle = MethodHandles.lookup().findVirtual(
+                    java.util.function.Function::class.java, "apply",
+                    MethodType.methodType(Any::class.java, Any::class.java)
+                ).bindTo(bridge)
+                    .asCollector(Array<Any>::class.java, sig.argTypes.size)
+                    .asType(descriptor.toMethodType())
+                val stub = Linker.nativeLinker().upcallStub(handle, descriptor, Arena.ofAuto())
+                CData(CallbackPointer(stub, target), typeRegistry.getValue("ptr"), this@FFILib)
             } catch (e: Exception) {
-                log("Callback error: ${e.message}")
-            }
-        }
-
-        private fun parseCallbackReturnType(proto: String): CType? {
-            val match = Regex("""(\w+)\s*\([^)]*\)""").find(proto)
-            if (match != null) {
-                val retTypeName = match.groupValues[1]
-                return typeRegistry[retTypeName]
-            }
-            return typeRegistry["int"]
-        }
-
-        private fun parseCallbackArgTypes(proto: String): List<CType> {
-            val match = Regex("""\w+\s*\(([^)]*)\)""").find(proto)
-            if (match != null) {
-                val argsStr = match.groupValues[1].trim()
-                if (argsStr.isEmpty()) return emptyList()
-                return argsStr.split(",").mapNotNull { arg ->
-                    val typeName = arg.trim().split(Regex("\\s+")).last()
-                    typeRegistry[typeName]
-                }
-            }
-            return listOf(typeRegistry["int"]!!, typeRegistry["int"]!!, typeRegistry["int"]!!)
-        }
-
-        private fun convertArgToLua(arg: Any, type: CType?, ffi: FFILib): LuaValue {
-            return when (arg) {
-                is Int -> valueOf(arg.toDouble())
-                is Long -> valueOf(arg)
-                is Float -> valueOf(arg.toDouble())
-                is Double -> valueOf(arg)
-                is Pointer -> CData(arg, typeRegistry["ptr"]!!, ffi)
-                else -> NIL
+                error("ffi.callback: ${e.message}")
             }
         }
     }
@@ -510,6 +471,43 @@ class FFILib : LuaTable() {
         }
     }
 
+    private fun fromNative(ret: CType, result: Any?): LuaValue = when {
+        result == null -> NIL
+        result is Boolean -> valueOf(result)
+        result is Number -> number(ret, result)
+        result is MemorySegment && ret.fields != null -> {
+            // Copy both call results and callback arguments before their native scope ends.
+            val memory = Memory(ret.size.toLong())
+            memory.write(0, result.toArray(ValueLayout.JAVA_BYTE), 0, ret.size)
+            CData(memory, ret, this)
+        }
+        result is MemorySegment && result.address() != 0L ->
+            CData(Pointer(result.address()), ret, this)
+        else -> NIL
+    }
+
+    private fun toNative(arena: Arena?, type: CType, v: LuaValue, context: String): Any = when (type.layout) {
+        ValueLayout.ADDRESS -> when {
+            v.isnil() -> MemorySegment.NULL
+            v is CData -> MemorySegment.ofAddress(Pointer.nativeValue(v.peer))
+            v is LuaString && arena != null -> arena.allocateFrom(v.tojstring())
+            v is LuaNumber -> MemorySegment.ofAddress(v.checklong())
+            else -> throw LuaError("Expected pointer for $context")
+        }
+        ValueLayout.JAVA_BOOLEAN -> if (v.isboolean()) v.checkboolean() else v.checkint() != 0
+        ValueLayout.JAVA_BYTE -> v.checkint().toByte()
+        ValueLayout.JAVA_SHORT -> v.checkint().toShort()
+        ValueLayout.JAVA_INT -> if (v.isboolean()) (if (v.toboolean()) 1 else 0) else v.checklong().toInt()
+        ValueLayout.JAVA_LONG -> v.checklong()
+        ValueLayout.JAVA_FLOAT -> v.checkdouble().toFloat()
+        ValueLayout.JAVA_DOUBLE -> v.checkdouble()
+        else -> {
+            require(v is CData && v.cType === type) { "Expected ${type.name} cdata for $context" }
+            // The linker reads a returned struct after the Lua callback exits.
+            (arena ?: Arena.ofAuto()).allocate(type.callLayout()).copyFrom(MemorySegment.ofArray(v.peer.getByteArray(0, type.size)))
+        }
+    }
+
     inner class NativeFunction(val jnaFunc: JnaFunction) : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             val sig = declarations.functions[jnaFunc.name]
@@ -529,23 +527,10 @@ class FFILib : LuaTable() {
                     if (ret.fields != null) inputs.add(arena)
                     for (i in 0 until count) {
                         val type = if (i < fixed) sig.argTypes[i] else extra[i - fixed]
-                        inputs.add(argument(arena, type, args.arg(i + 1), i + 1))
+                        inputs.add(toNative(arena, type, args.arg(i + 1), "argument ${i + 1}"))
                     }
                     val result = handle.invokeWithArguments(inputs)
-                    when {
-                        result == null -> NIL
-                        result is Boolean -> valueOf(result)
-                        result is Number -> number(ret, result)
-                        result is MemorySegment && ret.fields != null -> {
-                            // A return buffer belongs to this call. Lua must own its copy.
-                            val memory = Memory(ret.size.toLong())
-                            memory.write(0, result.toArray(ValueLayout.JAVA_BYTE), 0, ret.size)
-                            CData(memory, ret, this@FFILib)
-                        }
-                        result is MemorySegment && result.address() != 0L ->
-                            CData(Pointer(result.address()), ret, this@FFILib)
-                        else -> NIL
-                    }
+                    fromNative(ret, result)
                 }
             } catch (e: Exception) {
                 error("FFI Call Error [${jnaFunc.name}]: ${e.message}")
@@ -561,27 +546,6 @@ class FFILib : LuaTable() {
             value.isboolean() || value.isint() -> typeRegistry.getValue("int")
             value is LuaNumber -> typeRegistry.getValue("double")
             else -> throw LuaError("Unsupported variadic argument")
-        }
-
-        private fun argument(arena: Arena, type: CType, v: LuaValue, index: Int): Any = when (type.layout) {
-            ValueLayout.ADDRESS -> when {
-                v.isnil() -> MemorySegment.NULL
-                v is CData -> MemorySegment.ofAddress(Pointer.nativeValue(v.peer))
-                v is LuaString -> arena.allocateFrom(v.tojstring())
-                v is LuaNumber -> MemorySegment.ofAddress(v.checklong())
-                else -> throw LuaError("Expected pointer for argument $index")
-            }
-            ValueLayout.JAVA_BOOLEAN -> if (v.isboolean()) v.checkboolean() else v.checkint() != 0
-            ValueLayout.JAVA_BYTE -> v.checkint().toByte()
-            ValueLayout.JAVA_SHORT -> v.checkint().toShort()
-            ValueLayout.JAVA_INT -> if (v.isboolean()) (if (v.toboolean()) 1 else 0) else v.checklong().toInt()
-            ValueLayout.JAVA_LONG -> v.checklong()
-            ValueLayout.JAVA_FLOAT -> v.checkdouble().toFloat()
-            ValueLayout.JAVA_DOUBLE -> v.checkdouble()
-            else -> {
-                require(v is CData && v.cType === type) { "Expected ${type.name} cdata for argument $index" }
-                arena.allocate(type.callLayout()).copyFrom(MemorySegment.ofArray(v.peer.getByteArray(0, type.size)))
-            }
         }
 
         // Without a prototype preserve the legacy JNA pointer ABI.

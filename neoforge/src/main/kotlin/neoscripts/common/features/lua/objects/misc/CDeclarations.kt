@@ -39,10 +39,14 @@ class CFunctionSignature(
     fun handle(extra: List<CType>): MethodHandle =
         if (extra.isEmpty()) fixedHandle else link(extra)
 
-    private fun link(extra: List<CType>): MethodHandle {
+    fun descriptor(extra: List<CType> = emptyList()): FunctionDescriptor {
         val params = (argTypes + extra).map { it.callLayout() }.toTypedArray()
-        val descriptor = if (returnType.layout == null) FunctionDescriptor.ofVoid(*params)
+        return if (returnType.layout == null) FunctionDescriptor.ofVoid(*params)
             else FunctionDescriptor.of(returnType.callLayout(), *params)
+    }
+
+    private fun link(extra: List<CType>): MethodHandle {
+        val descriptor = descriptor(extra)
         val linker = Linker.nativeLinker()
         return if (variadic) linker.downcallHandle(descriptor, Linker.Option.firstVariadicArg(argTypes.size))
             else linker.downcallHandle(descriptor)
@@ -95,8 +99,7 @@ internal class CDeclarations {
     }
 
     fun parse(statement: String) {
-        val stmt = statement.replace(Regex("""\b(const|volatile|restrict|extern)\b"""), " ")
-            .replace(Regex("""\s+"""), " ").trim()
+        val stmt = normalize(statement)
         record.matchEntire(stmt)?.let {
             val (typedef, kind, tag, body, attribute, alias) = it.destructured
             require(tag.isNotEmpty() || alias.isNotEmpty()) { "Missing record name" }
@@ -131,12 +134,29 @@ internal class CDeclarations {
         }
         val match = requireNotNull(prototype.matchEntire(stmt)) { "Unsupported C declaration: $stmt" }
         val (ret, name, args) = match.destructured
+        functions[name] = signature(name, ret, args)
+    }
+
+    private fun normalize(raw: String) = raw.replace(Regex("""\b(const|volatile|restrict|extern)\b"""), " ")
+        .replace(Regex("""\s+"""), " ").trim()
+
+    fun callback(raw: String): CFunctionSignature {
+        val match = requireNotNull(Regex("""([^()]+)\(([^()]*)\)""").matchEntire(normalize(raw))) {
+            "Expected a callback prototype such as int(int, ptr)"
+        }
+        val (ret, args) = match.destructured
+        val sig = signature("callback", ret, args)
+        require(!sig.variadic) { "A callback requires a fixed C prototype, without ..." }
+        return sig
+    }
+
+    private fun signature(name: String, ret: String, args: String): CFunctionSignature {
         val params = args.trim().takeUnless { it.isEmpty() || it == "void" }
             ?.split(',')?.map { it.trim() }.orEmpty()
         val variadic = params.lastOrNull() == "..."
         val fixed = (if (variadic) params.dropLast(1) else params).map { parameter(it) }
         require(fixed.none { it.layout == null }) { "Invalid void parameter in $name" }
-        functions[name] = CFunctionSignature(name, resolve(ret), fixed, variadic)
+        return CFunctionSignature(name, resolve(ret), fixed, variadic)
     }
 
     // Use the same offsets for Lua field access and native calls, including tail padding.

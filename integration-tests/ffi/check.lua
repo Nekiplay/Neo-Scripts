@@ -40,4 +40,50 @@ assert(not pcall(lib.add, a))
 assert(not pcall(lib.add, a, a, a))
 assert(not pcall(lib.add, a, old))
 assert(not pcall(ffi.cdef, "void invalid(Missing value);"))
+
+ffi.cdef[[
+    Report transform(ptr fn, Point *p, Report old);
+    Point combine(ptr fn);
+    int run_zero(ptr fn);
+    void notify(ptr fn);
+    Point *forward(ptr fn, Point *p);
+]]
+local saved
+local transform = ffi.callback([[
+    struct Report(Point, int n, struct Report, float, double, Point,
+                  const char *label, int64_t, Point *)
+]], function(first, n, report, scale, weight, second, label, delta, ptr)
+    assert(first.x == 2 and n == 7 and report.counts[2] == 4)
+    assert(scale == 2.5 and weight == 4.25 and second.y == 3)
+    assert(ffi.string(label) == "test" and delta == 5000000000)
+    first.x = 100
+    ffi.cast("Point", ptr).y = 23
+    report.origin = lib.add(first, second)
+    report.weight = scale * weight
+    report.counts[2] = n
+    saved = report
+    return report
+end)
+local transformed = lib.transform(transform, a, old)
+assert(a.x == 2 and a.y == 23 and old.counts[2] == 4)
+assert(transformed.origin.x == 102 and transformed.weight == 10.625)
+saved.counts[2] = 88
+assert(saved.origin.y == 6 and transformed.counts[2] == 7)
+local pair = lib.combine(ffi.callback("Point(Point, Point)", lib.add))
+assert(pair.x == 4 and pair.y == 6)
+assert(lib.run_zero(ffi.callback("int(void)", function() return 42 end)) == 42)
+local received
+lib.notify(ffi.callback("void(int,int,int,int,int,int)", function(...)
+    received = table.concat({...}, ",")
+end))
+assert(received == "1,2,3,4,5,6")
+local forward = ffi.callback("Point *(Point *)", function(p) return p end)
+assert(ffi.cast("Point", lib.forward(forward, a)).y == 23)
+assert(lib.forward(forward, nil) == nil)
+assert(not pcall(ffi.callback, "int(int, ...)", function() end))
+assert(not pcall(ffi.callback, "void(Missing)", function() end))
+-- Lua errors and invalid return types cannot unwind through native code.
+assert(lib.run_zero(ffi.callback("int()", function() error("expected error") end)) == 0)
+local empty = lib.combine(ffi.callback("Point(Point,Point)", function() return old end))
+assert(empty.x == 0 and empty.y == 0)
 print("FFI checks passed")

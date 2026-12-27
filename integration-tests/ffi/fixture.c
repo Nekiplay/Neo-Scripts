@@ -53,3 +53,15 @@ API Point sum_points(int n, ...) {
     va_end(args);
     return p;
 }
+
+typedef Report (*Transform)(Point, int, Report, float, double, Point,
+                            const char *, int64_t, Point *);
+
+API Report transform(Transform fn, Point *p, Report old) {
+    return fn(*p, 7, old, 2.5f, 4.25, initial(), "test", 5000000000LL, p);
+}
+
+API Point combine(Point (*fn)(Point, Point)) { return fn(initial(), initial()); }
+API int run_zero(int (*fn)(void)) { return fn(); }
+API void notify(void (*fn)(int, int, int, int, int, int)) { fn(1, 2, 3, 4, 5, 6); }
+API Point *forward(Point *(*fn)(Point *), Point *p) { return fn(p); }
