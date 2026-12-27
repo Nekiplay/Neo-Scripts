@@ -1,6 +1,6 @@
 package com.nekiplay.neoscripts.client.features.lua.objects
 
-import com.nekiplay.neoscripts.ClientMain.mc
+import com.nekiplay.neoscripts.client.features.lua.currentClient
 import com.nekiplay.neoscripts.client.utils.RaycastUtils
 import com.nekiplay.neoscripts.client.utils.aiming.RotationManager
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
@@ -14,8 +14,8 @@ import kotlin.math.atan2
 internal class VisibleEntities(private val firstOnly: Boolean) : OneArgFunction() {
     override fun call(arg: LuaValue): LuaValue {
         val result = LuaTable()
-        val player = mc?.player ?: return result
-        val level = mc?.level ?: return result
+        val player = currentClient?.player ?: return result
+        val level = currentClient?.level ?: return result
         val eye = player.eyePosition
         val reach = arg.optdouble(minOf(2.99, player.entityInteractionRange())).coerceAtMost(128.0)
         if (!reach.isFinite() || reach <= 0) return result
@@ -74,8 +74,8 @@ internal class VisiblePoints(private val firstOnly: Boolean) : OneArgFunction() 
     override fun call(arg: LuaValue): LuaValue {
         val result = LuaTable()
         val empty = if (firstOnly) NIL else result
-        val player = mc?.player ?: return empty
-        val level = mc?.level ?: return empty
+        val player = currentClient?.player ?: return empty
+        val level = currentClient?.level ?: return empty
         val start = arg.get("start").let { if (it.isnil()) player.eyePosition else vector(it) }
         val points = arg.get("points").checktable()
         val range = arg.get("range").optdouble(128.0).coerceIn(0.0, 128.0)

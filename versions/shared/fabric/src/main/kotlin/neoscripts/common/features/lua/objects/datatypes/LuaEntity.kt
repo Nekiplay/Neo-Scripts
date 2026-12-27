@@ -123,7 +123,7 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
             "uuid" -> valueOf(entity.stringUUID)
             "name" -> valueOf(entity.name.string)
             "identifier" -> valueOf(BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString())
-            "display_name" -> valueOf(entity.displayName?.getFormattedString()) ?: NIL
+            "display_name" -> valueOf(entity.displayName.getFormattedString()) ?: NIL
             "custom_name" -> valueOf(entity.customName?.getFormattedString()) ?: NIL
             "type" -> valueOf(entity.type.toString())
 
@@ -228,15 +228,13 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
             "skin" -> {
                 if (entity is Player) {
                     val profile = entity.gameProfile
-                    if (profile != null) {
-                        val textures: Collection<Property> = profile.properties().get("textures")
-                        for (entry in textures) {
-                            if (entry.value() != null) {
-                                return valueOf(entry.value())
-                            }
+                    val textures: Collection<Property> = profile.properties().get("textures")
+                    for (entry in textures) {
+                        if (entry.value() != null) {
+                            return valueOf(entry.value())
                         }
-                        
                     }
+
                 }
                 return NIL
             }
@@ -1245,7 +1243,7 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
 
             // --- Специфичные для BlockDisplay ---
             "display_block", "displayed_block", "displayedBlock" -> {
-                val state = if (value != null && value.isBlock()) value.toBlock() else null
+                val state = if (value.isBlock()) value.toBlock() else null
                 if (entity is Display.BlockDisplay && state != null) {
                     (entity as BlockDisplayAccessor).nsSetBlockState(state)
                 }

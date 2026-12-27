@@ -30,6 +30,7 @@ import org.luaj.vm2.LuaValue
 import org.luaj.vm2.lib.jse.JavaInstance
 
 class LuaBlockState(var blockState: BlockState) : LuaUserdata(blockState) {
+    @Suppress("DEPRECATION")
     override fun get(key: LuaValue): LuaValue {
         return when (val field = key.tojstring()) {
             "javaClass", "class" -> JavaInstance(blockState);

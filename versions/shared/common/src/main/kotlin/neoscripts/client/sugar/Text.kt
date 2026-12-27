@@ -145,7 +145,7 @@ fun Component.getJsonString(): String {
                     entityObj.addProperty("type", hover.entity.type.toString())
                     entityObj.addProperty("uuid", hover.entity.uuid.toString())
                     entityObj.addProperty("name", hover.entity.name.toString())
-                    hover.entity.name?.let { name ->
+                    hover.entity.name.let { name ->
                         entityObj.add(
                             "name",
                             JsonParser.parseString(name.getOrDefault(Component.empty()).getJsonString())

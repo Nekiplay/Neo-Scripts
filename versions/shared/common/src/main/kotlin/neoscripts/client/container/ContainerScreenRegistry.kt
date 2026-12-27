@@ -6,6 +6,7 @@ import net.minecraft.world.inventory.MenuType
 
 object ContainerScreenRegistry {
     @JvmStatic
+    @Suppress("DEPRECATION")
     fun register(menuType: MenuType<DynamicContainerMenu>) {
         try {
             MenuScreens.register(menuType, ::DynamicContainerScreen)

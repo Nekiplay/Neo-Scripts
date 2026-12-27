@@ -45,7 +45,7 @@ class LuaMapData(val mapData: MapItemSavedData) : LuaUserdata(mapData) {
         mapData.banners.forEach { banner ->
             val bannerTable = tableOf()
             bannerTable.set("id", banner.id)
-            bannerTable.set("name", banner.name?.getOrNull()?.getFormattedString() ?: "")
+            bannerTable.set("name", banner.name.getOrNull()?.getFormattedString() ?: "")
             bannerTable.set("color", banner.color.getName())
             bannerTable.set("x", banner.pos.x.toDouble())
             bannerTable.set("z", banner.pos.z.toDouble())

@@ -5,6 +5,9 @@ import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaEntity
 import net.minecraft.world.inventory.AbstractContainerMenu
 import org.luaj.vm2.*
 
+// NeoForge initializes the client later than Fabric.
+internal val currentClient: net.minecraft.client.Minecraft? get() = ClientMain.mc
+
 object ClientClose {
     private fun scripts() = ClientMain.LUA_MANAGER?.scripts?.values?.filterIsInstance<LuaClientScript>().orEmpty()
 
@@ -18,7 +21,7 @@ object ClientClose {
     }
 
     @JvmStatic fun message(event: String, message: String, overlay: Boolean): String? {
-        val player = ClientMain.mc?.player ?: return message
+        val player = currentClient?.player ?: return message
         val data = LuaTable()
         data.set("player", LuaEntity(player))
         data.set("message", message)
@@ -28,12 +31,12 @@ object ClientClose {
     }
 
     @JvmStatic fun beforeMenu(menu: AbstractContainerMenu): Boolean {
-        val player = ClientMain.mc?.player ?: return true
+        val player = currentClient?.player ?: return true
         return scripts().all { it.tools.close(player, menu, true) }
     }
 
     @JvmStatic fun beforeSign(lines: Array<String>, owner: LuaClientScript?): Boolean {
-        val player = ClientMain.mc?.player ?: return true
+        val player = currentClient?.player ?: return true
         val data = LuaTable()
         data.set("player", LuaEntity(player))
         data.set("lines", LuaValue.listOf(lines.map { LuaValue.valueOf(it) }.toTypedArray()))
@@ -49,12 +52,12 @@ object ClientClose {
     }
 
     @JvmStatic fun menu(menu: AbstractContainerMenu) {
-        val player = ClientMain.mc?.player ?: return
+        val player = currentClient?.player ?: return
         scripts().forEach { it.tools.close(player, menu) }
     }
 
     @JvmStatic fun sign(lines: Array<String>, owner: LuaClientScript? = null, id: Int = 0, tag: LuaValue = LuaValue.NIL) {
-        val player = ClientMain.mc?.player ?: return
+        val player = currentClient?.player ?: return
         val data = LuaTable()
         data.set("player", LuaEntity(player))
         data.set("lines", LuaValue.listOf(lines.map { LuaValue.valueOf(it) }.toTypedArray()))

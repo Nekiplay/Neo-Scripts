@@ -149,9 +149,7 @@ object LuaEvents : ClientModule() {
                 if (oldState != null) {
                     table.set("old", LuaBlockState(oldState))
                 }
-                if (packet.blockState != null) {
-                    table.set("new", LuaBlockState(packet.blockState))
-                }
+                table.set("new", LuaBlockState(packet.blockState))
 
                 LUA_MANAGER?.scripts?.values?.forEach { script ->
                     if (script is LuaClientScript)

@@ -104,6 +104,7 @@ abstract class ItemShaderMixin {
     }
 
     @Unique
+    @SuppressWarnings("deprecation") // NeoForge also exposes loader-specific overloads.
     private static BakedQuad neo$map(BakedQuad q, RenderType type) {
         var m = q.materialInfo();
         // #if MC_26_2

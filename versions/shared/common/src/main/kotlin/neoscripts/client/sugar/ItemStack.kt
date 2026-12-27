@@ -4,6 +4,7 @@ import com.nekiplay.neoscripts.client.utils.ItemUtils
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 
+@Suppress("EXTENSION_SHADOWED_BY_MEMBER") // Keep the existing JVM helper callable.
 fun ItemStack.getDisplayName(): Component {
     return ItemUtils.getDisplayName(this)
 }

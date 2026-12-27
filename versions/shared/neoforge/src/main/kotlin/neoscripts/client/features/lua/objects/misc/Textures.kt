@@ -310,7 +310,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
                 ?: return null
             @Suppress("UNCHECKED_CAST")
             val renderer = mc.entityRenderDispatcher.getRenderer(state)
-                as? LivingEntityRenderer<Entity, LivingEntityRenderState, EntityModel<in LivingEntityRenderState>>
+                as? LivingEntityRenderer<LivingEntity, LivingEntityRenderState, EntityModel<in LivingEntityRenderState>>
             renderer?.getTextureLocation(state)
         } catch (e: Exception) {
             null
@@ -360,7 +360,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         fun onGuiExtract(graphics: GuiGraphicsExtractor) {
             if (captureInFlight || pendingJobs.isEmpty()) return
             val mc = Minecraft.getInstance()
-            val target = mc.gameRenderer.mainRenderTarget() ?: return
+            val target = mc.gameRenderer.mainRenderTarget()
             if (target.width < 32 || target.height < 32) return
 
             val ratio = target.width.toFloat() / graphics.guiWidth().coerceAtLeast(1).toFloat()
@@ -405,10 +405,6 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             }
 
             val target = Minecraft.getInstance().gameRenderer.mainRenderTarget()
-            if (target == null) {
-                captureInFlight = false
-                return
-            }
 
             try {
                 Screenshot.takeScreenshot(target) { full ->
@@ -521,8 +517,8 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
                     // #else
                     //| for (quad in (layers[i] as com.nekiplay.neoscripts.common.mixins.imgui.ItemQuadsAccessor).quads.all()) {
                     // #endif
-                        sprite = quad.materialInfo()?.sprite()
-                        if (sprite != null) break
+                        sprite = quad.materialInfo().sprite()
+                        break
                     }
                     if (sprite != null) break
                 }

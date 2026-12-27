@@ -133,12 +133,7 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
             }
             "blockstate", "block_state", "blockState" -> {
                 val block = Block.byItem(stack.item)
-                return if (block != null) {
-                    LuaBlockState(block.defaultBlockState())
-                }
-                else {
-                    NIL
-                }
+                return LuaBlockState(block.defaultBlockState())
             }
 
             "lore", "lores" -> {
@@ -195,11 +190,7 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
                 if (nbtElement.isPresent) {
                     val element = nbtElement.get()
                     // Element может быть CompoundTag напрямую
-                    if (element is net.minecraft.nbt.Tag) {
-                        valueOf(element.toString())
-                    } else {
-                        valueOf(element.asString().orElse(""))
-                    }
+                    valueOf(element.toString())
                 } else {
                     println("NBT encode error: ${errors.joinToString(", ")}")
                     valueOf("")

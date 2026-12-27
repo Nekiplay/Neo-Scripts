@@ -65,8 +65,8 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
             val io = if (mode == Mode.DRAW_LIST) ImGui.getIO() else null
             val displayWidth = io?.displaySizeX?.toDouble() ?: mc.window.guiScaledWidth.toDouble()
             val displayHeight = io?.displaySizeY?.toDouble() ?: mc.window.guiScaledHeight.toDouble()
-            val fbWidth = target?.width?.toDouble() ?: displayWidth * (io?.displayFramebufferScaleX ?: 1f)
-            val fbHeight = target?.height?.toDouble() ?: displayHeight * (io?.displayFramebufferScaleY ?: 1f)
+            val fbWidth = target.width.toDouble()
+            val fbHeight = target.height.toDouble()
             val sx = if (displayWidth > 0) fbWidth / displayWidth else 1.0
             val sy = if (displayHeight > 0) fbHeight / displayHeight else 1.0
             val bounds = floatArrayOf((x * sx).toFloat(), (fbHeight - (y + height) * sy).toFloat(),

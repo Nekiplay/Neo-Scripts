@@ -259,7 +259,7 @@ class LuaContentSettings(
                     val table = value.checktable()
                     val keys = table.keys()
                     for (kObj in keys) {
-                        val k = kObj as? LuaValue ?: LuaValue.valueOf(kObj.toString())
+                        val k = kObj
                         val v = table.get(k)
                         if (!v.isnil()) {
                             map[k.tojstring()] = v.tojstring()
@@ -565,7 +565,7 @@ class LuaContentSettings(
                 // если есть числовые последовательные ключи и нет именованных — массив
                 val hasNamed = run {
                     for (kObj in tbl.keys()) {
-                        val k = kObj as? LuaValue ?: LuaValue.valueOf(kObj.toString())
+                        val k = kObj
                         val ks = k.tojstring()
                         if (ks.toIntOrNull() == null) return@run true
                         val iv = ks.toIntOrNull() ?: -1
@@ -580,7 +580,7 @@ class LuaContentSettings(
                 // объект
                 val parts = mutableListOf<String>()
                 for (kObj in tbl.keys()) {
-                    val k = kObj as? LuaValue ?: LuaValue.valueOf(kObj.toString())
+                    val k = kObj
                     val ks = k.tojstring()
                     if (ks.toIntOrNull() != null && n > 0) continue
                     val vv = tbl.get(k)
@@ -972,7 +972,7 @@ class LuaContentSettings(
                 val tbl = texturesTbl.checktable()
                 val keys = tbl.keys()
                 for (kObj in keys) {
-                    val k = kObj as? LuaValue ?: LuaValue.valueOf(kObj.toString())
+                    val k = kObj
                     val v = tbl.get(k)
                     if (!v.isnil()) {
                         map[k.tojstring()] = v.tojstring()

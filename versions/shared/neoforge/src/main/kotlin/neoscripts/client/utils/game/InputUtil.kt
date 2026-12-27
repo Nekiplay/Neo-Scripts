@@ -100,7 +100,7 @@ object InputUtil {
      * Захват мыши без закрытия активного экрана: только GLFW-режим курсора и внутренний флаг.
      */
     fun grabMouse() : Boolean {
-        val handler = mc.mouseHandler ?: return false
+        val handler = mc.mouseHandler
         val accessor = handler as? MouseHandlerAccessor ?: return false
         if (accessor.mouseGrabbed) return true
 
@@ -121,7 +121,7 @@ object InputUtil {
      * Отпускание мыши: возвращает обычный курсор, не открывая экранов.
      */
     fun releaseMouse() : Boolean {
-        val handler = mc.mouseHandler ?: return false
+        val handler = mc.mouseHandler
         val accessor = handler as? MouseHandlerAccessor ?: return false
         if (!accessor.mouseGrabbed) return true
 

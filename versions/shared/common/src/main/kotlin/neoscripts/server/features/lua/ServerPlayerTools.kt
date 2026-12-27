@@ -71,6 +71,7 @@ private class SavedPlayer(p: ServerPlayer) {
     }
 }
 
+@Suppress("DEPRECATION")
 internal fun serverPlayerTool(p: ServerPlayer, name: String): LuaValue? {
     fun action(body: (Varargs) -> Unit) = luaFn { body(it); LuaValue.TRUE }
     return when (name) {

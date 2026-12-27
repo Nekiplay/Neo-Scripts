@@ -49,10 +49,10 @@ fun MultiPlayerGameMode.attackBlock(): Boolean {
 }
 
 fun MultiPlayerGameMode.attackBlock(hitResult: HitResult): Boolean {
-    if (hitResult.type == HitResult.Type.BLOCK && mc?.gui?.screen() == null && mc?.player?.isBlocking == false) {
+    if (hitResult.type == HitResult.Type.BLOCK && mc.gui.screen() == null && mc.player?.isBlocking == false) {
         val blockHitResult = hitResult as BlockHitResult
         val blockPos = blockHitResult.blockPos
-        mc?.level?.getBlockState(blockPos)?.isAir?.let {
+        mc.level?.getBlockState(blockPos)?.isAir?.let {
             if (!it) {
                 this.startDestroyBlock(blockPos, blockHitResult.direction)
                 // #if MC_26_2
@@ -282,8 +282,8 @@ fun MultiPlayerGameMode.interactEntity(): Boolean {
 }
 
 fun MultiPlayerGameMode.interactEntity(hitResult: HitResult): Boolean {
-    val player = mc?.player ?: return false
-    if (hitResult.type == HitResult.Type.ENTITY && mc?.gui?.screen() == null) {
+    val player = mc.player ?: return false
+    if (hitResult.type == HitResult.Type.ENTITY && mc.gui.screen() == null) {
         for (hand in InteractionHand.entries) {
             val actionResult2: InteractionResult =
                 this.interact(player, (hitResult as EntityHitResult).entity, hitResult, hand)

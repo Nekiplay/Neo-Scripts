@@ -27,6 +27,7 @@ object DynamicCreativeTab {
     lateinit var TAB: CreativeModeTab
         private set
 
+    @Suppress("DEPRECATION")
     fun register() {
         TAB = CreativeModeTab.builder(CreativeModeTab.Row.TOP, 0)
             .icon {

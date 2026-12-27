@@ -56,7 +56,7 @@ internal class ClientSign private constructor(
     }
 
     override fun onClose() {
-        if (ClientClose.beforeSign((this as AbstractSignEditScreenAccessor).messages, owner)) cancel()
+        if (ClientClose.beforeSign(AbstractSignEditScreenAccessor::class.java.cast(this).messages, owner)) cancel()
     }
 
     fun cancel() {
@@ -66,7 +66,7 @@ internal class ClientSign private constructor(
     fun submit(): Boolean {
         if (closed || minecraft.gui.screen() !== this || minecraft.player !== viewer ||
             !viewer.isAlive || viewer.isRemoved) return false
-        val lines = (this as AbstractSignEditScreenAccessor).messages.copyOf()
+        val lines = AbstractSignEditScreenAccessor::class.java.cast(this).messages.copyOf()
         minecraft.gui.setScreen(null)
         if (!closed || minecraft.player !== viewer) return false
         owner.signUpdate(viewer, promptId, tag, lines)
@@ -76,7 +76,7 @@ internal class ClientSign private constructor(
     override fun removed() {
         // The superclass sends ServerboundSignUpdatePacket even when closing with Escape.
         closed = true
-        ClientClose.sign((this as AbstractSignEditScreenAccessor).messages, owner, promptId, tag)
+        ClientClose.sign(AbstractSignEditScreenAccessor::class.java.cast(this).messages, owner, promptId, tag)
         minecraft.textInputManager().stopTextInput()
     }
 

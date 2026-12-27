@@ -181,7 +181,7 @@ class ServerWorldObject @JvmOverloads constructor(val level: ServerLevel?,
                 arg != null && arg.isEntity() -> arg.toEntity() as? ServerPlayer
                 arg?.isnumber() == true -> lvl.getEntity(arg.toint()) as? ServerPlayer
                 arg?.isstring() == true -> {
-                    val server = lvl.server ?: return null
+                    val server = lvl.server
                     val query = arg.tojstring()
                     runCatching { server.playerList.getPlayer(UUID.fromString(query)) }.getOrNull()
                         ?: server.playerList.getPlayer(query)
@@ -724,6 +724,7 @@ class ServerWorldObject @JvmOverloads constructor(val level: ServerLevel?,
     }
 
     private inner class GetBlocksInBoxFunction : VarArgFunction() {
+        @Suppress("DEPRECATION")
         override fun invoke(args: Varargs): Varargs {
             val lvl = level ?: return NIL
 
@@ -781,6 +782,7 @@ class ServerWorldObject @JvmOverloads constructor(val level: ServerLevel?,
     }
 
     private inner class GetBlocksFromListFunction : OneArgFunction() {
+        @Suppress("DEPRECATION")
         override fun call(arg: LuaValue?): LuaValue {
             val lvl = level ?: return NIL
             if (arg?.istable() != true) return NIL
@@ -1016,7 +1018,7 @@ class ServerWorldObject @JvmOverloads constructor(val level: ServerLevel?,
     private inner class ExecuteCommandFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             val lvl = level ?: return NIL
-            val server = lvl.server ?: return NIL
+            val server = lvl.server
 
             if (args.narg() < 1 || !args.arg1().isstring()) {
                 return error("Invalid arguments: expected command string")

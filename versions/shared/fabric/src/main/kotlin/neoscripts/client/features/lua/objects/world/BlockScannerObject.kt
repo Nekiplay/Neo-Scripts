@@ -80,6 +80,7 @@ class BlockIteratorObject(
     }
 
     inner class NextBatchFunc : VarArgFunction() {
+        @Suppress("DEPRECATION")
         override fun invoke(args: Varargs): Varargs {
             val limit = args.optint(1, 1000)
             val result = LuaTable()

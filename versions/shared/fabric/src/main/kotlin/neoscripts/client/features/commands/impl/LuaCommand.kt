@@ -200,7 +200,7 @@ object LuaCommand {
                             val info = LuaValue.tableOf()
                             info.set("command", LuaValue.valueOf("toggle"))
                             info.set("was_loaded", LuaValue.valueOf(false))
-                            info.set("executor", LuaValue.valueOf(source.player?.name?.string ?: "client"))
+                            info.set("executor", LuaValue.valueOf(source.player.name.string))
                             script.onLuaInvoke(info)
                         }
 
@@ -303,7 +303,7 @@ object LuaCommand {
                     val info = LuaValue.tableOf()
                     info.set("command", LuaValue.valueOf("load"))
                     info.set("was_loaded", LuaValue.valueOf(wasLoaded == true))
-                    info.set("executor", LuaValue.valueOf(source.player?.name?.string ?: "client"))
+                    info.set("executor", LuaValue.valueOf(source.player.name.string))
                     script.onLuaInvoke(info)
                 }
 

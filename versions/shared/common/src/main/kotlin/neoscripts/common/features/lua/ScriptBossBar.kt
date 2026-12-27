@@ -27,7 +27,6 @@ internal fun ScriptTools.bossBar(local: ((ClientboundBossEventPacket) -> Unit)? 
         removed = true
         bar.removeAllPlayers()
         local?.invoke(ClientboundBossEventPacket.createRemovePacket(bar.id))
-        Unit
     }
     cleanups.add(cleanup)
     val api = LuaTable()

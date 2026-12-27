@@ -151,20 +151,20 @@ class NetworkObject : LuaValue() {
                 table_player.set("display_name", if (displayName != null) valueOf(displayName) else NIL)
 
                 // name
-                val name = player.profile?.name
-                table_player.set("name", if (name != null) valueOf(name) else NIL)
+                val name = player.profile.name
+                table_player.set("name", valueOf(name))
 
                 // id
-                val id = player.profile?.id?.toString()
-                table_player.set("id", if (id != null) valueOf(id) else NIL)
+                val id = player.profile.id.toString()
+                table_player.set("id", valueOf(id))
 
                 // gamemode
-                val gamemode = player.gameMode?.toString()
-                table_player.set("gamemode", if (gamemode != null) valueOf(gamemode) else NIL)
+                val gamemode = player.gameMode.toString()
+                table_player.set("gamemode", valueOf(gamemode))
 
                 // skin_texture
-                val skinTexture = player.skin?.body?.toString()
-                table_player.set("skin_texture", if (skinTexture != null) valueOf(skinTexture) else NIL)
+                val skinTexture = player.skin.body.toString()
+                table_player.set("skin_texture", valueOf(skinTexture))
 
                 table.set(index, table_player)
                 index++
@@ -196,7 +196,7 @@ class NetworkObject : LuaValue() {
                 else -> return FALSE
             }
 
-            if (blockPos == null || direction == null || gamemode == null) {
+            if (direction == null || gamemode == null) {
                 return FALSE
             }
 
@@ -236,7 +236,7 @@ class NetworkObject : LuaValue() {
                 else -> return FALSE
             }
 
-            if (blockPos == null || direction == null || gamemode == null) {
+            if (direction == null || gamemode == null) {
                 return FALSE
             }
 
@@ -276,7 +276,7 @@ class NetworkObject : LuaValue() {
                 else -> return FALSE
             }
 
-            if (blockPos == null || direction == null || gamemode == null) {
+            if (direction == null || gamemode == null) {
                 return FALSE
             }
 

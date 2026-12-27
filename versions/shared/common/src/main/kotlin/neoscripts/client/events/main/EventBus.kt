@@ -12,7 +12,7 @@ import kotlin.collections.get
 
 object EventBus {
 
-    val callbacks = HashMap<Class<Event>, MutableList<CallbackMethod>>()
+    val callbacks = HashMap<Class<out Event>, MutableList<CallbackMethod>>()
 
     fun init(classes : Set<Class<out Any>>) {
         for (clazz in classes) {
@@ -34,7 +34,7 @@ object EventBus {
             if (method.parameterCount != 1) throw RuntimeException("Parameters is empty. In: ${instance.javaClass.name}, method: ${method.name}")
             val eventType = method.parameterTypes.first()
             if (!Event::class.java.isAssignableFrom(eventType)) throw RuntimeException("Cannot find event in parameters. In: ${instance.javaClass.name}, method: ${method.name}, parameters: ${method.parameterTypes.map { it.simpleName }}")
-            callbacks.getOrPut(eventType as Class<Event>) { ArrayList() } .add(CallbackMethod(method, instance, priority, false))
+            callbacks.getOrPut(eventType.asSubclass(Event::class.java)) { ArrayList() } .add(CallbackMethod(method, instance, priority, false))
             callbacks[eventType]?.sortWith(Comparator { o1, o2 -> return@Comparator o2.priority - o1.priority })
         }
     }

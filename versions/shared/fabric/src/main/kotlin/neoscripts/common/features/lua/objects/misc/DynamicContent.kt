@@ -710,12 +710,12 @@ object DynamicContent {
             // BlockEntityType (26.2: direct constructor, no Builder)
             val beType: BlockEntityType<DynamicContainerBlockEntity> = BlockEntityType({ pos, state -> DynamicContainerBlockEntity(pos, state) }, setOf(block))
             val beKey = ResourceKey.create(Registries.BLOCK_ENTITY_TYPE, id)
-            registerWithFreezeFallback(BuiltInRegistries.BLOCK_ENTITY_TYPE as Registry<BlockEntityType<*>>) { Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, beKey, beType) }
+            registerWithFreezeFallback(BuiltInRegistries.BLOCK_ENTITY_TYPE) { Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, beKey, beType) }
 
             // MenuType — per blockId
             val menuType = MenuType({ syncId, inv -> DynamicContainerMenu.clientFactory(rawId)(syncId, inv) }, FeatureFlagSet.of())
             val menuKey = ResourceKey.create(Registries.MENU, id)
-            registerWithFreezeFallback(BuiltInRegistries.MENU as Registry<MenuType<*>>) { Registry.register(BuiltInRegistries.MENU, menuKey, menuType) }
+            registerWithFreezeFallback(BuiltInRegistries.MENU) { Registry.register(BuiltInRegistries.MENU, menuKey, menuType) }
 
             DynamicContainers.register(rawId, cSize, cTitle, cSlots, cTexture, block, beType, menuType)
 
@@ -772,7 +772,7 @@ object DynamicContent {
             val wSlots = settings?.containerSlots // reuse containerSlots for workstation custom positions
             val menuType: MenuType<*> = MenuType({ syncId, inv -> DynamicWorkstationMenu.clientFactory(rawId)(syncId, inv) }, FeatureFlagSet.of())
             val menuKey = ResourceKey.create(Registries.MENU, id)
-            registerWithFreezeFallback(BuiltInRegistries.MENU as Registry<MenuType<*>>) { Registry.register(BuiltInRegistries.MENU, menuKey, menuType) }
+            registerWithFreezeFallback(BuiltInRegistries.MENU) { Registry.register(BuiltInRegistries.MENU, menuKey, menuType) }
 
             DynamicWorkstations.register(rawId, title, texture, wType, wSlots, block, menuType)
 

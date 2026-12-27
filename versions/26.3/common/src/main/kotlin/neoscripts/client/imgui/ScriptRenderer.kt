@@ -99,21 +99,53 @@ internal class ScriptRenderer(private val script: LuaClientScript) {
                 Minecraft.getInstance().textInputManager().onTextInputFocusChange(this, typing)
             }
             val framebuffer = Minecraft.getInstance().gameRenderer.mainRenderTarget()
-            if (framebuffer != null) {
-                if (imGuiImplGl3 != null) {
-                    // OpenGL path: bind FBO, render ImGui, unbind FBO
-                    val backend = (RenderSystem.getDevice() as GpuDeviceAccessor).backend
-                    val directStateAccess = (backend as GlDeviceMixin).directStateAccess
-                    val frameBufferCache = (backend as GlDeviceMixin).frameBufferCache
-                    val colorTextures =
-                        mutableListOf<FrameBufferAttachment?>(framebuffer.getColorTexture() as GlTexture?)
+            if (imGuiImplGl3 != null) {
+                // OpenGL path: bind FBO, render ImGui, unbind FBO
+                val backend = (RenderSystem.getDevice() as GpuDeviceAccessor).backend
+                val directStateAccess = (backend as GlDeviceMixin).directStateAccess
+                val frameBufferCache = (backend as GlDeviceMixin).frameBufferCache
+                val colorTextures =
+                    mutableListOf<FrameBufferAttachment?>(framebuffer.getColorTexture() as GlTexture?)
+                GlStateManager._glBindFramebuffer(
+                    GL30C.GL_FRAMEBUFFER,
+                    frameBufferCache.getFbo(directStateAccess, colorTextures, null)
+                )
+                GL11C.glViewport(0, 0, framebuffer.width, framebuffer.height)
+
+                imGuiImplGl3?.newFrame()
+                sdl.newFrame()
+                ImGui.newFrame()
+                LuaPostEffects.clear2D()
+
+                script.onImGuiRenderEvent()
+
+                ImGui.render()
+                val drawData = ImGui.getDrawData()
+                if (LuaPostEffects.has2D() && drawData.cmdListsCount > 0 && drawData.totalVtxCount > 0) {
+                    val canvas = LuaPostEffects.prepare2D(framebuffer.width, framebuffer.height)
+                    val canvasTextures =
+                        mutableListOf<FrameBufferAttachment?>(canvas.getColorTexture() as GlTexture?)
                     GlStateManager._glBindFramebuffer(
                         GL30C.GL_FRAMEBUFFER,
-                        frameBufferCache.getFbo(directStateAccess, colorTextures, null)
+                        frameBufferCache.getFbo(directStateAccess, canvasTextures, null)
                     )
-                    GL11C.glViewport(0, 0, framebuffer.width, framebuffer.height)
-
-                    imGuiImplGl3?.newFrame()
+                    GL11C.glViewport(0, 0, canvas.width, canvas.height)
+                    GL11C.glDisable(GL11C.GL_SCISSOR_TEST)
+                    GL11C.glColorMask(true, true, true, true)
+                    GL11C.glClearColor(0f, 0f, 0f, 0f)
+                    GL11C.glClear(GL11C.GL_COLOR_BUFFER_BIT)
+                    imGuiImplGl3?.renderDrawData(drawData)
+                    GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0)
+                    LuaPostEffects.draw2D(framebuffer)
+                } else {
+                    imGuiImplGl3?.renderDrawData(drawData)
+                    GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0)
+                }
+            } else {
+                val textureView = framebuffer.getColorTextureView()
+                if (textureView != null) {
+                    // Blaze3D path: use CommandEncoder and RenderPass for GPU-agnostic rendering
+                    imGuiImplBlaze3D?.newFrame()
                     sdl.newFrame()
                     ImGui.newFrame()
                     LuaPostEffects.clear2D()
@@ -121,80 +153,46 @@ internal class ScriptRenderer(private val script: LuaClientScript) {
                     script.onImGuiRenderEvent()
 
                     ImGui.render()
+
                     val drawData = ImGui.getDrawData()
-                    if (LuaPostEffects.has2D() && drawData.cmdListsCount > 0 && drawData.totalVtxCount > 0) {
+                    if (drawData.cmdListsCount <= 0 || drawData.totalVtxCount <= 0) return
+                    val device = RenderSystem.getDevice()
+                    val encoder = device.createCommandEncoder()
+
+                    // Upload vertex, index, and uniform data before creating the render pass
+                    imGuiImplBlaze3D?.uploadDrawData(drawData, encoder)
+
+                    if (LuaPostEffects.has2D()) {
                         val canvas = LuaPostEffects.prepare2D(framebuffer.width, framebuffer.height)
-                        val canvasTextures =
-                            mutableListOf<FrameBufferAttachment?>(canvas.getColorTexture() as GlTexture?)
-                        GlStateManager._glBindFramebuffer(
-                            GL30C.GL_FRAMEBUFFER,
-                            frameBufferCache.getFbo(directStateAccess, canvasTextures, null)
-                        )
-                        GL11C.glViewport(0, 0, canvas.width, canvas.height)
-                        GL11C.glDisable(GL11C.GL_SCISSOR_TEST)
-                        GL11C.glColorMask(true, true, true, true)
-                        GL11C.glClearColor(0f, 0f, 0f, 0f)
-                        GL11C.glClear(GL11C.GL_COLOR_BUFFER_BIT)
-                        imGuiImplGl3?.renderDrawData(drawData)
-                        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0)
+                        encoder.createRenderPass(
+                            Supplier { "ImGui 2D" },
+                            canvas.getColorTextureView()!!,
+                            Optional.of(Vector4f(0f))
+                        ).use { renderPass ->
+                            imGuiImplBlaze3D?.renderDrawData(drawData, renderPass)
+                        }
+                        encoder.submit()
                         LuaPostEffects.draw2D(framebuffer)
                     } else {
-                        imGuiImplGl3?.renderDrawData(drawData)
-                        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0)
-                    }
-                } else {
-                    val textureView = framebuffer.getColorTextureView()
-                    if (textureView != null) {
-                        // Blaze3D path: use CommandEncoder and RenderPass for GPU-agnostic rendering
-                        imGuiImplBlaze3D?.newFrame()
-                        sdl.newFrame()
-                        ImGui.newFrame()
-                        LuaPostEffects.clear2D()
-
-                        script.onImGuiRenderEvent()
-
-                        ImGui.render()
-
-                        val drawData = ImGui.getDrawData()
-                        if (drawData.cmdListsCount <= 0 || drawData.totalVtxCount <= 0) return
-                        val device = RenderSystem.getDevice()
-                        val encoder = device.createCommandEncoder()
-
-                        // Upload vertex, index, and uniform data before creating the render pass
-                        imGuiImplBlaze3D?.uploadDrawData(drawData, encoder)
-
-                        if (LuaPostEffects.has2D()) {
-                            val canvas = LuaPostEffects.prepare2D(framebuffer.width, framebuffer.height)
-                            encoder.createRenderPass(
-                                Supplier { "ImGui 2D" },
-                                canvas.getColorTextureView()!!,
-                                Optional.of(Vector4f(0f))
-                            ).use { renderPass ->
-                                imGuiImplBlaze3D?.renderDrawData(drawData, renderPass)
-                            }
-                            encoder.submit()
-                            LuaPostEffects.draw2D(framebuffer)
-                        } else {
-                            encoder.createRenderPass(
-                                Supplier { "ImGui" },
-                                textureView,
-                                Optional.empty()
-                            ).use { renderPass ->
-                                imGuiImplBlaze3D?.renderDrawData(drawData, renderPass)
-                            }
-                            encoder.submit()
+                        encoder.createRenderPass(
+                            Supplier { "ImGui" },
+                            textureView,
+                            Optional.empty()
+                        ).use { renderPass ->
+                            imGuiImplBlaze3D?.renderDrawData(drawData, renderPass)
                         }
+                        encoder.submit()
                     }
                 }
+            }
 
-                if (imGuiImplGl3 != null && ImGui.getIO().hasConfigFlags(ImGuiConfigFlags.ViewportsEnable)) {
-                    val window = SDLVideo.SDL_GL_GetCurrentWindow()
-                    val pointer = SDLVideo.SDL_GL_GetCurrentContext()
-                    ImGui.updatePlatformWindows()
-                    ImGui.renderPlatformWindowsDefault()
+            if (imGuiImplGl3 != null && ImGui.getIO().hasConfigFlags(ImGuiConfigFlags.ViewportsEnable)) {
+                val window = SDLVideo.SDL_GL_GetCurrentWindow()
+                val pointer = SDLVideo.SDL_GL_GetCurrentContext()
+                ImGui.updatePlatformWindows()
+                ImGui.renderPlatformWindowsDefault()
 
-                    SDLVideo.SDL_GL_MakeCurrent(window, pointer)
-                }
+                SDLVideo.SDL_GL_MakeCurrent(window, pointer)
             }
         } finally {
             LuaPostEffects.clear2D()

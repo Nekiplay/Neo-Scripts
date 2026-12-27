@@ -222,25 +222,23 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
 
     private class GetBossBarFunction : ZeroArgFunction() {
         override fun call(): LuaValue? {
-            val bossOverlay = mc.gui.hud.bossOverlay ?: return NIL
+            val bossOverlay = mc.gui.hud.bossOverlay
             val eventsMap = bossOverlay.events
             val table = tableOf()
-            if (eventsMap == null || eventsMap.isEmpty()) {
+            if (eventsMap.isEmpty()) {
                 return table
             }
             eventsMap.forEach { (uuid, bossEvent) ->
-                if (bossEvent is LerpingBossEvent) {
-                    val bossBarTable = tableOf()
-                    bossBarTable.set("uuid", valueOf(uuid.toString()))
-                    bossBarTable.set("name", valueOf(bossEvent.name.getFormattedString()))
-                    bossBarTable.set("percent", valueOf(bossEvent.getProgress().toDouble()))
-                    bossBarTable.set("color", valueOf(bossEvent.color.name))
-                    bossBarTable.set("overlay", valueOf(bossEvent.overlay.name))
-                    bossBarTable.set("shouldCreateFog", valueOf(bossEvent.shouldCreateWorldFog()))
-                    bossBarTable.set("shouldDarkenScreen", valueOf(bossEvent.shouldDarkenScreen()))
-                    bossBarTable.set("shouldPlayBossMusic", valueOf(bossEvent.shouldPlayBossMusic()))
-                    table.set(table.length() + 1, bossBarTable)
-                }
+                val bossBarTable = tableOf()
+                bossBarTable.set("uuid", valueOf(uuid.toString()))
+                bossBarTable.set("name", valueOf(bossEvent.name.getFormattedString()))
+                bossBarTable.set("percent", valueOf(bossEvent.getProgress().toDouble()))
+                bossBarTable.set("color", valueOf(bossEvent.color.name))
+                bossBarTable.set("overlay", valueOf(bossEvent.overlay.name))
+                bossBarTable.set("shouldCreateFog", valueOf(bossEvent.shouldCreateWorldFog()))
+                bossBarTable.set("shouldDarkenScreen", valueOf(bossEvent.shouldDarkenScreen()))
+                bossBarTable.set("shouldPlayBossMusic", valueOf(bossEvent.shouldPlayBossMusic()))
+                table.set(table.length() + 1, bossBarTable)
             }
             return table
         }
@@ -361,9 +359,7 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
                             val id = value.toint()
                             val state = Block.stateById(id)
 
-                            if (state != null) {
-                                targetBlocks.add(state.block)
-                            }
+                            targetBlocks.add(state.block)
                         }
                     }
                 } else {
@@ -394,7 +390,7 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
             arg2: LuaValue
         ): LuaValue? {
             if (arg1?.isnumber() == true) {
-                val player = mc?.player ?: return NIL
+                val player = mc.player ?: return NIL
                 val targetBlocks = mutableListOf<Block>()
                 if (arg2.istable()) {
                     val table = arg2.checktable()
@@ -417,7 +413,7 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
 
                 val rotation = SentRotation.current(player)
                 val hitResult = RaycastUtils.rayTrace(
-                    mc?.cameraEntity!!,
+                    mc.cameraEntity!!,
                     4.5,
                     rotation.yaw,
                     rotation.pitch,
@@ -536,7 +532,7 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
 
             mc.execute {
                 val player = mc.player ?: return@execute
-                val connection = player.connection ?: return@execute
+                val connection = player.connection
 
                 if (msg.startsWith("/")) {
                     val commandLine = msg.substring(1) // Текст команды без "/"
@@ -571,10 +567,10 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
                     val target = RotationTarget.server(args.checkdouble(1), args.checkdouble(2))
 
 
-                    val movementCorrection = args.optboolean(3, true) ?: true
+                    val movementCorrection = args.optboolean(3, true)
                     var silentMovementCorrection = false
                     if (movementCorrection) {
-                        silentMovementCorrection = args.optboolean(4, false) ?: false
+                        silentMovementCorrection = args.optboolean(4, false)
                     }
 
                     var priority = args.optint(5, 1)

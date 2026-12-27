@@ -149,7 +149,7 @@ class LuaBlockEntity(var blockEntity: BlockEntity) : LuaUserdata(blockEntity) {
 
     private fun applySlot(c: Container, slot: Int, value: LuaValue) {
         when {
-            value.isnil() || value == null -> c.setItem(slot, ItemStack.EMPTY)
+            value.isnil() -> c.setItem(slot, ItemStack.EMPTY)
             value is LuaItemStack -> {
                 c.setItem(slot, value.stack.copy())
             }

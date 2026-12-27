@@ -60,9 +60,8 @@ public class Utils {
             Desktop desk = Desktop.getDesktop();
             desk.browse(new URI(url));
         } catch (UnsupportedOperationException | IOException | URISyntaxException ignored) {
-            Runtime runtime = Runtime.getRuntime();
             try {
-                runtime.exec("xdg-open " + url);
+                new ProcessBuilder("xdg-open", url).start();
             } catch (IOException e) {
             }
         }

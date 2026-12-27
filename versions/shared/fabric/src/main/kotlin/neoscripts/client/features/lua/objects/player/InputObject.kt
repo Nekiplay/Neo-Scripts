@@ -149,7 +149,7 @@ class InputObject: LuaValue() {
     private class MineBlockFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             return if (args.narg() == 0) {
-                valueOf(mc?.gameMode?.mineBlock() == true)
+                valueOf(mc.gameMode?.mineBlock() == true)
             }
             else if (args.narg() == 1) {
                 val result = when {
@@ -159,7 +159,7 @@ class InputObject: LuaValue() {
                     else -> null
                 }
                 if (result != null) {
-                    valueOf(mc?.gameMode?.mineBlock(result) == true)
+                    valueOf(mc.gameMode?.mineBlock(result) == true)
                 }
                 else {
                     FALSE
@@ -174,7 +174,7 @@ class InputObject: LuaValue() {
     private class AttackBlockFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             return if (args.narg() == 0) {
-                valueOf(mc?.gameMode?.attackBlock() == true)
+                valueOf(mc.gameMode?.attackBlock() == true)
             }
             else if (args.narg() == 1) {
                 val result = when {
@@ -184,7 +184,7 @@ class InputObject: LuaValue() {
                     else -> null
                 }
                 if (result != null) {
-                    valueOf(mc?.gameMode?.attackBlock(result) == true)
+                    valueOf(mc.gameMode?.attackBlock(result) == true)
                 }
                 else {
                     FALSE
@@ -199,7 +199,7 @@ class InputObject: LuaValue() {
     private class AttackEntityFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             return if (args.narg() == 0) {
-                valueOf(mc?.gameMode?.attackEntity() == true)
+                valueOf(mc.gameMode?.attackEntity() == true)
             }
             else if (args.narg() == 1) {
                 val result = when {
@@ -209,7 +209,7 @@ class InputObject: LuaValue() {
                     else -> null
                 }
                 if (result != null) {
-                    valueOf(mc?.gameMode?.attackEntity(result) == true)
+                    valueOf(mc.gameMode?.attackEntity(result) == true)
                 }
                 else {
                     FALSE
@@ -224,7 +224,7 @@ class InputObject: LuaValue() {
     private class InteractEntityFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             return if (args.narg() == 0) {
-                valueOf(mc?.gameMode?.interactEntity() == true)
+                valueOf(mc.gameMode?.interactEntity() == true)
             }
             else if (args.narg() == 1) {
                 val result = when {
@@ -234,7 +234,7 @@ class InputObject: LuaValue() {
                     else -> null
                 }
                 if (result != null) {
-                    valueOf(mc?.gameMode?.interactEntity(result) == true)
+                    valueOf(mc.gameMode?.interactEntity(result) == true)
                 }
                 else {
                     FALSE

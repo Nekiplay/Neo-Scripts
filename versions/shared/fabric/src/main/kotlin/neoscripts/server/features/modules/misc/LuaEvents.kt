@@ -292,12 +292,10 @@ object LuaEvents : ServerModule() {
         })
 
         PlayerPickItemEvents.BLOCK.register(PlayerPickItemEvents.PickItemFromBlock { player, pos, state, includeData ->
-            if (player.level() !is ServerLevel) return@PickItemFromBlock null
             dispatchPick({ it.hasPickItemFromBlockCallbacks }, { it.onPickItemFromBlock(player, pos, state, includeData) })
         })
 
         PlayerPickItemEvents.ENTITY.register(PlayerPickItemEvents.PickItemFromEntity { player, entity, includeData ->
-            if (player.level() !is ServerLevel) return@PickItemFromEntity null
             dispatchPick({ it.hasPickItemFromEntityCallbacks }, { it.onPickItemFromEntity(player, entity, includeData) })
         })
     }
@@ -314,7 +312,7 @@ object LuaEvents : ServerModule() {
                 if (script !is LuaServerScript) continue
                 if (!script.hasMessageDecoratorContentCallbacks) continue
                 try {
-                    val luaScript = script as LuaServerScript
+                    val luaScript = script
                     val res = luaScript.onMessageDecoratorContent(senderEntity, result, messageComponent)
                     if (res != null) result = res
                 } catch (e: Exception) {
@@ -335,7 +333,7 @@ object LuaEvents : ServerModule() {
                 if (script !is LuaServerScript) continue
                 if (!script.hasMessageDecoratorStylingCallbacks) continue
                 try {
-                    val luaScript = script as LuaServerScript
+                    val luaScript = script
                     val res = luaScript.onMessageDecoratorStyling(senderEntity, result, messageComponent)
                     if (res != null) result = res
                 } catch (e: Exception) {
@@ -355,7 +353,7 @@ object LuaEvents : ServerModule() {
                 if (script !is LuaServerScript) continue
                 if (!script.hasAllowChatMessageCallbacks) continue
                 try {
-                    val luaScript = script as LuaServerScript
+                    val luaScript = script
                     if (!luaScript.onAllowChatMessage(message, senderEntity, messageComponent, boundChatType)) allow = false
                 } catch (e: Exception) {
                     ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in allow chat message callback in ${script.scriptName}", e)
@@ -390,7 +388,7 @@ object LuaEvents : ServerModule() {
                 if (script !is LuaServerScript) continue
                 if (!script.hasAllowCommandMessageCallbacks) continue
                 try {
-                    val luaScript = script as LuaServerScript
+                    val luaScript = script
                     if (!luaScript.onAllowCommandMessage(message, sourceEntity, messageComponent, boundChatType)) allow = false
                 } catch (e: Exception) {
                     ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in allow command message callback in ${script.scriptName}", e)
@@ -409,7 +407,7 @@ object LuaEvents : ServerModule() {
                 if (script !is LuaServerScript) continue
                 if (!script.hasChatMessageCallbacks) continue
                 try {
-                    val luaScript = script as LuaServerScript
+                    val luaScript = script
                     luaScript.onChatMessage(message, senderEntity, messageComponent, boundChatType)
                 } catch (e: Exception) {
                     ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in chat message callback in ${script.scriptName}", e)
@@ -442,7 +440,7 @@ object LuaEvents : ServerModule() {
                 if (script !is LuaServerScript) continue
                 if (!script.hasCommandMessageCallbacks) continue
                 try {
-                    val luaScript = script as LuaServerScript
+                    val luaScript = script
                     luaScript.onCommandMessage(message, sourceEntity, messageComponent, boundChatType)
                 } catch (e: Exception) {
                     ServerMain.LOGGER?.error("${ServerMain.LOG_PREFIX}Error in command message callback in ${script.scriptName}", e)

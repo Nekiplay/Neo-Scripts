@@ -34,6 +34,7 @@ public final class BlockHologramRenderer implements PrimitiveRenderer<BlockHolog
     }
 
     @Override
+    @SuppressWarnings("deprecation") // NeoForge also exposes loader-specific overloads.
     public void submitPrimitives(BlockHologramRenderState state, CameraRenderState cameraState) {
         Matrix4f positionMatrix = new Matrix4f()
                 .translate((float) (state.pos().getX() - cameraState.pos.x()),

@@ -3,7 +3,7 @@ package com.nekiplay.neoscripts.common.features.lua.objects.misc
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
 import org.apache.commons.compress.archivers.zip.ZipFile
-import org.apache.commons.compress.utils.IOUtils
+
 import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
@@ -51,7 +51,7 @@ class ArchiveLib : LuaValue() {
                 val entry = ZipArchiveEntry(source, name)
                 zos.putArchiveEntry(entry)
                 FileInputStream(source).use { fis ->
-                    IOUtils.copy(fis, zos)
+                    fis.copyTo(zos)
                 }
                 zos.closeArchiveEntry()
             }
@@ -92,7 +92,7 @@ class ArchiveLib : LuaValue() {
 
             return try {
                 val destDir = File(destPath)
-                ZipFile(File(zipPath)).use { zipFile ->
+                ZipFile.builder().setFile(File(zipPath)).get().use { zipFile ->
                     val entries = zipFile.entries
                     while (entries.hasMoreElements()) {
                         val entry = entries.nextElement()
@@ -102,7 +102,7 @@ class ArchiveLib : LuaValue() {
                         } else {
                             out.parentFile?.mkdirs()
                             zipFile.getInputStream(entry).use { input ->
-                                FileOutputStream(out).use { output -> IOUtils.copy(input, output) }
+                                FileOutputStream(out).use { output -> input.copyTo(output) }
                             }
                         }
                     }
@@ -125,7 +125,7 @@ class ArchiveLib : LuaValue() {
             val destPath = args.arg(3).checkjstring()
 
             return try {
-                ZipFile(File(zipPath)).use { zipFile ->
+                ZipFile.builder().setFile(File(zipPath)).get().use { zipFile ->
                     val entries = zipFile.entries
                     var found = false
 
@@ -148,7 +148,7 @@ class ArchiveLib : LuaValue() {
                             } else {
                                 outFile.parentFile?.mkdirs()
                                 zipFile.getInputStream(entry).use { input ->
-                                    FileOutputStream(outFile).use { output -> IOUtils.copy(input, output) }
+                                    FileOutputStream(outFile).use { output -> input.copyTo(output) }
                                 }
                             }
                         }
@@ -181,7 +181,7 @@ class ArchiveLib : LuaValue() {
                 ZipArchiveOutputStream(FileOutputStream(tempFile)).use { zos ->
                     // 1. Если архив уже существует, переносим старые файлы
                     if (archiveFile.exists()) {
-                        ZipFile(archiveFile).use { oldZip ->
+                        ZipFile.builder().setFile(archiveFile).get().use { oldZip ->
                             val entries = oldZip.entries
                             while (entries.hasMoreElements()) {
                                 val entry = entries.nextElement()
@@ -224,7 +224,7 @@ class ArchiveLib : LuaValue() {
             var index = 1
 
             return try {
-                ZipFile(archiveFile).use { zipFile ->
+                ZipFile.builder().setFile(archiveFile).get().use { zipFile ->
                     val entries = zipFile.entries
                     while (entries.hasMoreElements()) {
                         val entry = entries.nextElement()

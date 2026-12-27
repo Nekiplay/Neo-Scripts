@@ -126,7 +126,7 @@ object RotationManager {
             val moveInput = InputUtil.calculateCorrectedKeys(
 
                 mc.player?.input?.keyPresses?.forward ?: false, mc.player?.input?.keyPresses?.backward ?: false, mc.player?.input?.keyPresses?.left ?: false, mc.player?.input?.keyPresses?.right ?: false,
-                mc.player?.yRot ?: 0f, yaw  ?: 0f)
+                mc.player?.yRot ?: 0f, yaw)
 
             if (mc.player?.isSprinting == true && !moveInput.forward) mc.player?.isSprinting = false
 
@@ -339,7 +339,7 @@ object RotationManager {
             offset = moveAngle
         }
         // #if MC_26_2
-        player.attackAnim?.let {
+        player.attackAnim.let {
         // #else
         //| player.getSwingAnimation(1f).let {
         // #endif

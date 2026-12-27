@@ -477,6 +477,7 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
                 return error("Invalid arguments: expected gamerule name")
             }
 
+            @Suppress("DEPRECATION")
             val rules = srv.globalGameRules
             val rule = rules.availableRules().toList().firstOrNull {
                 it.id().equals(args.arg1().tojstring(), ignoreCase = true)
@@ -494,9 +495,9 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
 
             // Запись
             val parsed: Any = when (rule.valueClass()) {
-                java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> args.arg(2).toboolean()
-                java.lang.Integer.TYPE, java.lang.Integer::class.java -> args.arg(2).toint()
-                java.lang.String::class.java -> args.arg(2).tojstring()
+                Boolean::class.javaPrimitiveType, Boolean::class.javaObjectType -> args.arg(2).toboolean()
+                Int::class.javaPrimitiveType, Int::class.javaObjectType -> args.arg(2).toint()
+                String::class.java -> args.arg(2).tojstring()
                 else -> return FALSE
             }
             @Suppress("UNCHECKED_CAST")
@@ -510,6 +511,7 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
      * server.difficulty(value) — устанавливает сложность по строке или числу (0-3).
      */
     inner class DifficultyFunction : OneArgFunction() {
+        @Suppress("DEPRECATION")
         override fun call(arg: LuaValue?): LuaValue {
             val srv = server ?: return NIL
             if (arg == null || arg.isnil()) {

@@ -96,6 +96,7 @@ internal object ReliefModels {
                     // #endif
                 }
         }
+        @Suppress("DEPRECATION")
         val metadata = Pack.Metadata(info.title(), PackCompatibility.COMPATIBLE, FeatureFlagSet.of(), emptyList())
         return Pack(info, supplier, metadata, PackSelectionConfig(true, Pack.Position.TOP, true))
     }

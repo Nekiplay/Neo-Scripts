@@ -33,6 +33,7 @@ object ServerSigns {
     private var nextId = 0
 
     // Find the highest collision surface under the footprint, including partial blocks.
+    @Suppress("DEPRECATION")
     private fun signPosition(player: ServerPlayer, level: ServerLevel): BlockPos? {
         val box = player.boundingBox
         val context = CollisionContext.of(player)
@@ -126,6 +127,7 @@ object ServerSigns {
         // #endif
     }
 
+    @Suppress("DEPRECATION")
     private fun restore(player: ServerPlayer, prompt: Prompt) {
         val level = prompt.level
         if (prompt.waitingText != null || player.level() !== level || player.isRemoved || !player.connection.isAcceptingMessages ||
@@ -137,6 +139,7 @@ object ServerSigns {
 
     // Vanilla invokes updateSignText on the server thread after filtering the four lines.
     @JvmStatic
+    @Suppress("DEPRECATION")
     fun submit(player: ServerPlayer, packet: ServerboundSignUpdatePacket, lines: List<FilteredText>): List<FilteredText>? {
         if (lines.size != 4 || !player.isAlive || player.isRemoved) return null
         val values = lines.map { if (player.isTextFilteringEnabled) it.filteredOrEmpty() else it.raw() }

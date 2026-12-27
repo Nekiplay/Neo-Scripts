@@ -187,6 +187,7 @@ class WorldObject : LuaValue() {
     }
 
     private class GetBlocksInBoxFunction : VarArgFunction() {
+        @Suppress("DEPRECATION")
         override fun invoke(args: Varargs): Varargs {
             val level = mc.level ?: return NIL
 
@@ -244,6 +245,7 @@ class WorldObject : LuaValue() {
     }
 
     private class GetBlocksFromListFunction : OneArgFunction() {
+        @Suppress("DEPRECATION")
         override fun call(arg: LuaValue?): LuaValue {
             val level = mc.level ?: return NIL
             if (arg?.istable() != true) return NIL
@@ -446,7 +448,7 @@ class WorldObject : LuaValue() {
                 val startVec = Vec3(startX, startY, startZ)
                 val endVec = Vec3(endX, endY, endZ)
 
-                val player = mc?.player;
+                val player = mc.player;
 
                 if (player != null) {
 
@@ -471,15 +473,15 @@ class WorldObject : LuaValue() {
                     var hitResult: HitResult? = null
 
                     hitResult = if (!include_entity) {
-                        mc?.level?.clip(context)
+                        mc.level?.clip(context)
                     } else {
-                        RaycastUtils.fastRayTrace(mc?.player!!, startVec, endVec, ArrayList())
+                        RaycastUtils.fastRayTrace(mc.player!!, startVec, endVec, ArrayList())
                     }
 
                     if (include_entity) {
                         val sub = endVec.subtract(startVec)
                         val distance = sub.x * sub.x * sub.y * sub.y * sub.z * sub.z
-                        return LuaRaycast(RaycastUtils.findCrosshairTarget(mc?.player!!, startVec, endVec, distance, distance))
+                        return LuaRaycast(RaycastUtils.findCrosshairTarget(mc.player!!, startVec, endVec, distance, distance))
                     }
 
                     return if (hitResult != null) {
@@ -521,11 +523,7 @@ class WorldObject : LuaValue() {
                             val id = value.toint()
                             val state = Block.stateById(id)
 
-                            if (state != null) {
-                                targetBlocks.add(state.block)
-                            } else {
-                                ClientMain.LOGGER?.warn("No block found for ID: $id")
-                            }
+                            targetBlocks.add(state.block)
                         }
                     }
                 } else {
@@ -838,7 +836,7 @@ class WorldObject : LuaValue() {
         override fun call(arg: LuaValue?): LuaValue {
             return if (arg?.isnumber() == true) {
                 val entityId = arg.toint()
-                val entity = mc?.level?.getEntity(entityId)
+                val entity = mc.level?.getEntity(entityId)
                 if (entity != null) {
                     LuaEntity(entity)
                 }
@@ -860,7 +858,7 @@ class WorldObject : LuaValue() {
 
     private class PlaySoundFunction : VarArgFunction() {
         override fun invoke(args: Varargs?): Varargs? {
-            val level = mc?.level ?: return NIL
+            val level = mc.level ?: return NIL
 
             // Получаем первые 3 аргумента для попытки парсинга вектора
             val a1 = args?.arg(1)

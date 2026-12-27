@@ -85,9 +85,11 @@ object RuntimeBlocks {
     private class Carrier(properties: BlockBehaviour.Properties, val index: Int) : Block(properties) {
         private val settings get() = RuntimeItems.bySlot(index)?.block
         override fun getFriction() = settings?.friction ?: super.getFriction()
+        @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
         override fun getExplosionResistance() = settings?.resistance ?: super.getExplosionResistance()
         override fun getSpeedFactor() = settings?.speed ?: super.getSpeedFactor()
         override fun getJumpFactor() = settings?.jump ?: super.getJumpFactor()
+        @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
         override fun getSoundType(state: BlockState) = settings?.sound ?: super.getSoundType(state)
         override fun getShape(state: BlockState, level: BlockGetter, pos: BlockPos, context: CollisionContext) =
             settings?.shape ?: Shapes.block()
@@ -98,6 +100,7 @@ object RuntimeBlocks {
         override fun getDrops(state: BlockState, builder: LootParams.Builder) =
             listOfNotNull(definition(state)?.stack())
 
+        @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
         override fun getCloneItemStack(level: LevelReader, pos: BlockPos, state: BlockState, data: Boolean) =
             definition(state)?.stack() ?: ItemStack.EMPTY
 

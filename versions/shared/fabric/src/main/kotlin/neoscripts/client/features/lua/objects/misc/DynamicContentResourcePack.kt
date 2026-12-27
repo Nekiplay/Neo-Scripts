@@ -465,7 +465,6 @@ object DynamicContentResourcePack : PackResources {
         val bytes = when (type) {
             PackType.CLIENT_RESOURCES -> buildFiles()[relativePath]
             PackType.SERVER_DATA -> buildServerFiles()[relativePath]
-            else -> null
         } ?: return null
         return IoSupplier { ByteArrayInputStream(bytes) }
     }
@@ -484,7 +483,6 @@ object DynamicContentResourcePack : PackResources {
         return when (type) {
             PackType.CLIENT_RESOURCES -> clientFile("assets/${id.namespace}/${id.path}", type)
             PackType.SERVER_DATA -> clientFile("data/${id.namespace}/${id.path}", type)
-            else -> null
         }
     }
 
@@ -497,12 +495,10 @@ object DynamicContentResourcePack : PackResources {
         val files = when (type) {
             PackType.CLIENT_RESOURCES -> buildFiles()
             PackType.SERVER_DATA -> buildServerFiles()
-            else -> return
         }
         val fullPrefix = when (type) {
             PackType.CLIENT_RESOURCES -> "assets/$namespace/$prefix"
             PackType.SERVER_DATA -> "data/$namespace/$prefix"
-            else -> return
         }
         for ((path, bytes) in files) {
             if (path.startsWith(fullPrefix)) {
@@ -510,7 +506,6 @@ object DynamicContentResourcePack : PackResources {
                     when (type) {
                         PackType.CLIENT_RESOURCES -> "assets/"
                         PackType.SERVER_DATA -> "data/"
-                        else -> continue
                     }
                 ).substringAfter('/')
                 try {
@@ -565,7 +560,6 @@ object DynamicContentResourcePack : PackResources {
                 }
                 namespaces.ifEmpty { setOf("minecraft") }
             }
-            else -> emptySet()
         }
     }
 

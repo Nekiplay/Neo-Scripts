@@ -407,7 +407,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         fun onGuiExtract(graphics: GuiGraphicsExtractor) {
             if (captureInFlight || pendingJobs.isEmpty()) return
             val mc = Minecraft.getInstance()
-            val target = mc.gameRenderer.mainRenderTarget() ?: return
+            val target = mc.gameRenderer.mainRenderTarget()
             if (target.width < 32 || target.height < 32) return
 
             val ratio = target.width.toFloat() / graphics.guiWidth().coerceAtLeast(1).toFloat()
@@ -453,10 +453,6 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             }
 
             val target = Minecraft.getInstance().gameRenderer.mainRenderTarget()
-            if (target == null) {
-                captureInFlight = false
-                return
-            }
 
             try {
                 Screenshot.takeScreenshot(target) { full ->
@@ -562,8 +558,8 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
                     // #else
                     //| for (quad in (layers[i] as com.nekiplay.neoscripts.common.mixins.imgui.ItemQuadsAccessor).quads.all()) {
                     // #endif
-                        sprite = quad.materialInfo()?.sprite()
-                        if (sprite != null) break
+                        sprite = quad.materialInfo().sprite()
+                        break
                     }
                     if (sprite != null) break
                 }

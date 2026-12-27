@@ -96,9 +96,7 @@ class ImGuiTexture(val texture: AtomicInteger) : LuaUserdata(texture) {
     internal fun releaseTexture() {
         try {
             _identifier?.let { identifier ->
-                if (mc.textureManager.getTexture(identifier) != null) {
-                    mc.textureManager.release(identifier)
-                }
+                mc.textureManager.release(identifier)
             }
             _identifier = null
             texture.set(0)

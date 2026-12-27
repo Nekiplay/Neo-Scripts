@@ -138,7 +138,7 @@ object LuaCommand {
                 try {
                     val script = luaManager?.getScript(scriptFile, true, source.server)
                     if (script != null) {
-                        luaManager?.executeScript(scriptFile, script)
+                        luaManager.executeScript(scriptFile, script)
 
                         if (script is LuaServerScript && script.hasSluaInvokeCallbacks) {
                             val info = LuaValue.tableOf()
@@ -246,31 +246,26 @@ object LuaCommand {
         try {
             val wasLoaded = luaManager.scripts.containsKey(scriptFile.nameWithoutExtension)
             val script = luaManager.getScript(scriptFile, true, source.server)
-            if (script != null) {
-                val result = luaManager.executeScript(scriptFile, script)
+            val result = luaManager.executeScript(scriptFile, script)
 
-                if (script is LuaServerScript && script.hasSluaInvokeCallbacks) {
-                    val info = LuaValue.tableOf()
-                    info.set("command", LuaValue.valueOf("load"))
-                    info.set("was_loaded", LuaValue.valueOf(wasLoaded))
-                    info.set("executor", LuaValue.valueOf(source.getTextName()))
-                    script.onSluaInvoke(info)
-                }
-
-                if (wasLoaded) {
-                    reply(
-                        source,
-                        ServerMain.PREFIX + "§aScript '${scriptFile.nameWithoutExtension}' restarted successfully, result: '${result}'"
-                    )
-                } else {
-                    reply(
-                        source,
-                        ServerMain.PREFIX + "§aScript '${scriptFile.nameWithoutExtension}' executed successfully, result: '${result}'"
-                    )
-                }
+            if (script is LuaServerScript && script.hasSluaInvokeCallbacks) {
+                val info = LuaValue.tableOf()
+                info.set("command", LuaValue.valueOf("load"))
+                info.set("was_loaded", LuaValue.valueOf(wasLoaded))
+                info.set("executor", LuaValue.valueOf(source.getTextName()))
+                script.onSluaInvoke(info)
             }
-            else {
-                source.sendFailure(Component.literal("${ServerMain.PREFIX}§cFailed to load script §e${scriptFile.nameWithoutExtension}§c: server not found"))
+
+            if (wasLoaded) {
+                reply(
+                    source,
+                    ServerMain.PREFIX + "§aScript '${scriptFile.nameWithoutExtension}' restarted successfully, result: '${result}'"
+                )
+            } else {
+                reply(
+                    source,
+                    ServerMain.PREFIX + "§aScript '${scriptFile.nameWithoutExtension}' executed successfully, result: '${result}'"
+                )
             }
         } catch (e: Exception) {
             source.sendFailure(Component.literal(ServerMain.PREFIX + "§cScript execution error: ${e.message}"))

@@ -62,7 +62,7 @@ class DynamicWorkstationMenu(
         val isCustom = customSlots != null && customSlots.size >= gridSlots + 1
         if (isCustom) {
             for (i in 0 until gridSlots) {
-                val pos = customSlots!![i]
+                val pos = customSlots[i]
                 addSlot(Slot(craftSlots, i, pos[0], pos[1]))
             }
             val rPos = customSlots[gridSlots]

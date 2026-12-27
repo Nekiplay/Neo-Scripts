@@ -192,21 +192,6 @@ class LuaBox(val box: AABB) : LuaUserdata(box) {
 
             // --- Checks ---
 
-            // intersects(LuaBox) or intersects(x1, y1, z1, x2, y2, z2)
-            "intersects" -> object : VarArgFunction() {
-                override fun invoke(args: Varargs): LuaValue {
-                    if (args.narg() == 1 && args.arg1() is LuaBox) {
-                        return valueOf(box.intersects((args.arg1() as LuaBox).box))
-                    } else if (args.narg() >= 6) {
-                        return valueOf(box.intersects(
-                            args.arg(1).checkdouble(), args.arg(2).checkdouble(), args.arg(3).checkdouble(),
-                            args.arg(4).checkdouble(), args.arg(5).checkdouble(), args.arg(6).checkdouble()
-                        ))
-                    }
-                    return FALSE
-                }
-            }
-
             // contains(x, y, z) or contains(Vec3Table)
             "contains" -> object : VarArgFunction() {
                 override fun invoke(args: Varargs): LuaValue {

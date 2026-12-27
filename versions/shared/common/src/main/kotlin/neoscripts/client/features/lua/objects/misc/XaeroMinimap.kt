@@ -67,6 +67,7 @@ class XaeroMinimap : LuaValue() {
             val initials = args.arg(6).optjstring("T")
             val color = args.arg(7).optint(0)
 
+            @Suppress("DEPRECATION")
             minimapworld.currentWaypointSet.add(Waypoint(x, y, z, text, initials, color))
 
             return NIL

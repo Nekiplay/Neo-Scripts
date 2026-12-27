@@ -38,6 +38,7 @@ final class BlockMask {
     private static final int BATCH_SIZE = 2048;
     private final Matrix4f view;
 
+    @SuppressWarnings("deprecation") // NeoForge also exposes loader-specific overloads.
     BlockMask(CameraRenderState camera, Set<Block> blocks, int radius, boolean separate, String model, BiPredicate<BlockState, BlockPos> condition) {
         view = new Matrix4f(camera.viewRotationMatrix);
         var level = Minecraft.getInstance().level;

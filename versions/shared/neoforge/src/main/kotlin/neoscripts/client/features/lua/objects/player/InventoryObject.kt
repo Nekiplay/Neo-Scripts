@@ -116,7 +116,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
 
      private class IsAnvilOpened : ZeroArgFunction() {
          override fun call(): LuaValue {
-             val screen = mc?.gui?.screen()
+             val screen = mc.gui.screen()
              return if (screen is AnvilScreen) {
                  TRUE
              } else {
@@ -127,7 +127,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
 
     private class IsChatOpened : ZeroArgFunction() {
         override fun call(): LuaValue {
-            val screen = mc?.gui?.screen()
+            val screen = mc.gui.screen()
             return if (screen is ChatScreen) {
                 TRUE
             } else {
@@ -138,7 +138,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
 
     private class IsContainerScreenOpened : ZeroArgFunction() {
         override fun call(): LuaValue {
-            val screen = mc?.gui?.screen()
+            val screen = mc.gui.screen()
             return if (screen is AbstractContainerScreen<*>) {
                 TRUE
             } else {
@@ -355,10 +355,10 @@ import org.luaj.vm2.lib.ZeroArgFunction
             val slot = arg.toint()
 
             val player = mc.player ?: return NIL
-            val inv = player.inventory ?: return NIL
+            val inv = player.inventory
 
             val stack = inv.getItem(slot)
-            if (stack == null || stack.isEmpty) return NIL
+            if (stack.isEmpty) return NIL
             return LuaItemStack(stack)
         }
     }
@@ -373,7 +373,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
                 val slot = arg.toint()
 
                 val player = mc.player ?: return NIL
-                val inv = player.inventory ?: return NIL
+                val inv = player.inventory
 
                 player.inventory.setItem(slot, itemStack)
                 return TRUE
@@ -390,12 +390,10 @@ import org.luaj.vm2.lib.ZeroArgFunction
 
             if (mc.player != null && mc.player?.containerMenu != null && itemStack != null) {
                 val screen = mc.player!!.containerMenu
-                if (screen is AbstractContainerMenu) {
-                    val slot = arg.toint()
+                val slot = arg.toint()
 
-                    screen.setItem(slot, screen.stateId, itemStack)
-                    return TRUE
-                }
+                screen.setItem(slot, screen.stateId, itemStack)
+                return TRUE
             }
             return FALSE
         }
@@ -406,15 +404,10 @@ import org.luaj.vm2.lib.ZeroArgFunction
             return if (arg?.isnumber() == true) {
                 if (mc.player != null && mc.player?.containerMenu != null) {
                     val screen = mc.player!!.containerMenu
-                    if (screen is AbstractContainerMenu) {
-                        val stack = screen.getSlot(arg.toint()).item
-                        if (stack == null || stack.isEmpty) return NIL
+                    val stack = screen.getSlot(arg.toint()).item
+                    if (stack.isEmpty) return NIL
 
-                        LuaItemStack(stack)
-                    }
-                    else {
-                        NIL
-                    }
+                    LuaItemStack(stack)
                 }
                 else {
                     NIL

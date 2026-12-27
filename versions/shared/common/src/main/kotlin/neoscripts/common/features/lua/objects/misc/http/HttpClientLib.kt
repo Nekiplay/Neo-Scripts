@@ -129,7 +129,7 @@ class HttpClientLib(restricted: Boolean = false) : LuaValue() {
                         }
 
                         if (respBody != null) {
-                            val length = respBody.length() ?: 0
+                            val length = respBody.length()
                             val byteArray = ByteArray(length)
                             for (i in 1..length) {
                                 val byteValue = respBody.get(i).checkint()
