@@ -33,9 +33,12 @@ The six mod JARs go to `build/libs_fabric/` and `build/libs_neoforge/`.
 
 | Minecraft | Fabric | NeoForge |
 | --- | --- | --- |
-| 26.2 | `:fabric:build` | `:neoforge:build` |
-| 26.3 | `:fabric263:build` | `:neoforge263:build` |
+| 26.4.1 | `:fabric264:build` | `:neoforge264:build` |
 | 26.4 | `:fabric264:build` | `:neoforge264:build` |
+| 26.3 | `:fabric263:build` | `:neoforge263:build` |
+| 26.2 | `:fabric:build` | `:neoforge:build` |
+
+Minecraft 26.4 and 26.4.1 use the same build artifacts.
 
 See [the source layout](versions/README.md) for shared code and version-specific files.
 
