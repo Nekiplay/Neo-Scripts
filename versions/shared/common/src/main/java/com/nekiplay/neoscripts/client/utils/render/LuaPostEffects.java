@@ -363,7 +363,7 @@ public final class LuaPostEffects {
         private final List<SpecialHandMesh> meshes = new ArrayList<>();
         private GuiItemAtlas.SlotView atlas;
         private float x, y, width, height;
-        private boolean hotbar;
+        private boolean hotbar, carried;
         private Matrix4f view;
         private TextMask text;
         private Program textPrepass;
@@ -523,6 +523,24 @@ public final class LuaPostEffects {
         guiItem(item, x, y, 1);
     }
 
+    // HUD extraction and container extraction can run in either order. Match
+    // the carried icon by identity even when it exactly overlaps another slot.
+    private static boolean extractingCarried;
+    private static GuiItemRenderState carriedState;
+
+    public static void extractingCarried(boolean active) {
+        extractingCarried = active;
+    }
+
+    public static void captureGuiItem(GuiItemRenderState state) {
+        if (extractingCarried) carriedState = state;
+    }
+
+    public static void carriedItem(MaskEffect effect) {
+        effect.carried = true;
+        guiItems.add(effect);
+    }
+
     public static void matchGuiItem(GuiItemRenderState state, GuiItemAtlas.SlotView slot) {
         if (guiItems.isEmpty()) return;
         var pose = state.pose();
@@ -530,8 +548,9 @@ public final class LuaPostEffects {
         float y = pose.m01() * state.x() + pose.m11() * state.y() + pose.m21();
         for (var item : guiItems) {
             if (item.text != null) continue;
-            if (item.hotbar) {
-                if (item.atlas == null && state.x() == item.x && state.y() == item.y) {
+            if (item.carried != (state == carriedState)) continue;
+            if (item.hotbar || item.carried) {
+                if (item.carried || (item.atlas == null && state.x() == item.x && state.y() == item.y)) {
                     item.atlas = slot;
                     item.x = x;
                     item.y = y;
@@ -1019,6 +1038,8 @@ public final class LuaPostEffects {
 
     public static void clearHudShaders() {
         tooltipBounds.clear();
+        extractingCarried = false;
+        carriedState = null;
         guiItems.clear();
         hudShaders.clear();
     }

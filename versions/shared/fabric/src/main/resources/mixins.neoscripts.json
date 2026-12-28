@@ -105,6 +105,8 @@
     "gui.AbstractContainerMenuMixin",
     "gui.ContainerBounds",
     "gui.GuiItemShaderMixin",
+    "gui.CarriedItemShaderMixin",
+    "gui.GuiItemCaptureMixin",
     "gui.TooltipShaderMixin",
     "gui.ScreenButtonsMixin",
     "gui.AbstractContainerScreenMixin",

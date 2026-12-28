@@ -139,8 +139,7 @@ internal object MaskShaders {
             val screen = mc.gui.screen() as? AbstractContainerScreen<*>
             return try {
                 val input = args.checkvalue(1)
-                if (screen == null) {
-                    val player = mc.player ?: return TRUE
+                mc.player?.let { player ->
                     val center = mc.window.guiScaledWidth / 2
                     val y = mc.window.guiScaledHeight - 19
                     fun hotbar(stack: ItemStack, index: Int, x: Int) {
@@ -151,7 +150,11 @@ internal object MaskShaders {
                     // Hud.extractItemHotbar positions before the pickup animation.
                     for (i in 0..8) hotbar(player.inventory.getItem(i), i, center - 88 + 20 * i)
                     hotbar(player.offhandItem, 40, center + if (player.mainArm == HumanoidArm.RIGHT) -117 else 101)
-                    return TRUE
+                }
+                if (screen == null) return TRUE
+                val carried = screen.menu.carried
+                if (!carried.isEmpty) {
+                    prepare(input, carried, script.serverAssets, -1)?.let { LuaPostEffects.carriedItem(it) }
                 }
                 val bounds = screen as? ContainerBounds ?: return TRUE
                 for (slot in screen.menu.slots) {

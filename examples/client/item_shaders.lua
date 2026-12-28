@@ -2,12 +2,13 @@ local player = require("player")
 
 -- Load this client script and put a diamond in the first hotbar slot.
 -- Check the hotbar and offhand, then look east (+X) and turn the camera.
--- Open the inventory and hover a nearby item so its tooltip covers a diamond.
+-- Open the inventory and check the HUD hotbar. Pick up a diamond and drag
+-- it over another slot. Its outline should follow the cursor.
 -- Diamonds get a cyan outline. Swap in another item to see the plain HUD icon.
 
 local outline = {
     condition = function(stack, slot)
-        -- Slot is 0..8 on the hotbar, 40 for offhand, a menu index in containers, or nil for manual draws.
+        -- Slot is 0..8 on the hotbar, 40 for offhand, -1 on the cursor, a menu index in containers, or nil for manual draws.
         return stack.identifier == "minecraft:diamond"
     end,
     color = {0.1, 0.9, 1.0, 1.0},
