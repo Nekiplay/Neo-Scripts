@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
-import org.joml.Matrix4fStack;
+import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
@@ -115,8 +115,10 @@ public class Renderer {
 
     private static void dispatchDraws(@Nullable RenderPass activePass) {
         if (DRAWS.isEmpty()) return;
-        applyViewOffsetZLayering();
+        var modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
         try {
+            applyViewOffsetZLayering(modelView);
             if (activePass != null) {
                 // The caller owns the pass and will close it after the event.
                 drawAll(activePass);
@@ -126,7 +128,7 @@ public class Renderer {
                 }
             }
         } finally {
-            unapplyViewOffsetZLayering();
+            modelView.popMatrix();
         }
     }
 
@@ -216,14 +218,8 @@ public class Renderer {
                 .writeTransform(RenderSystem.getModelViewMatrixCopy(), new Vector4f(1f, 1f, 1f, alphaMultiplier));
     }
 
-    private static void applyViewOffsetZLayering() {
-        Matrix4fStack modelViewStack = RenderSystem.getModelViewStack();
-        modelViewStack.pushMatrix();
-        RenderSystem.getProjectionType().applyLayeringTransform(modelViewStack, 1f);
-    }
-
-    private static void unapplyViewOffsetZLayering() {
-        RenderSystem.getModelViewStack().popMatrix();
+    static void applyViewOffsetZLayering(Matrix4f view) {
+        RenderSystem.getProjectionType().applyLayeringTransform(view, 1f);
     }
 
     public static void close() {

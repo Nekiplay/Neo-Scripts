@@ -644,6 +644,9 @@ public final class LuaPostEffects {
                 try {
                     modelView.set(item.view);
                     if (item.text != null) {
+                        // The copied depth already includes the label. Match the original
+                        // draw's view offset so the glyphs pass the equal-depth test.
+                        Renderer.applyViewOffsetZLayering(modelView);
                         if (!item.text.throughWalls) silhouetteMask.copyDepthFrom(main);
                         drawTextMask(item.text);
                     }
