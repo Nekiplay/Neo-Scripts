@@ -511,19 +511,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
     }
 
     private inner class RenderDLTextFunction : VarArgFunction() {
-        override fun invoke(args: Varargs): Varargs {
-            val x = args.optdouble(1, 0.0).toFloat()
-            val y = args.optdouble(2, 0.0).toFloat()
-            val text = args.optjstring(3, "")
-            val red = args.optint(4, 255)
-            val green = args.optint(5, 255)
-            val blue = args.optint(6, 255)
-            val alpha = args.optint(7, 255)
-
-            // Вызов напрямую
-            queue.renderText(x, y, text, red, green, blue, alpha)
-            return TRUE
-        }
+        override fun invoke(args: Varargs): Varargs = renderer.textShaders.draw(args)
     }
 
     private fun textureId(value: LuaValue): Long = when {
@@ -680,19 +668,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
     }
 
     inner class calcTextSize : VarArgFunction() {
-        override fun invoke(args: Varargs): Varargs {
-            val text = args.checkjstring(1)
-            // Дополнительные параметры (опционально)
-            val hideTextAfterDoubleHash = if (args.narg() > 1) args.checkboolean(2) else false
-            val wrapWidth = if (args.narg() > 2) args.checkdouble(3).toFloat() else -1.0f
-
-            val size = ImGui.calcTextSize(text, hideTextAfterDoubleHash, wrapWidth)
-
-            return varargsOf(
-                valueOf(size.x.toDouble()),
-                valueOf(size.y.toDouble())
-            )
-        }
+        override fun invoke(args: Varargs): Varargs = renderer.textShaders.measure(args)
     }
 
     inner class sliderFloat : VarArgFunction() {
@@ -954,6 +930,7 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
 
     inner class text : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
+            if (!args.arg(2).isnil()) return renderer.textShaders.widget(args.checkjstring(1), args.arg(2))
             ImGui.text(args.checkjstring(1))
             return NIL
         }
@@ -965,6 +942,8 @@ class ImGuiLib(val script: LuaClientScript) : LuaValue() {
             val g = args.checkdouble(2).toFloat()
             val b = args.checkdouble(3).toFloat()
             val a = if (args.narg() > 3) args.checkdouble(4).toFloat() else 1.0f
+            if (!args.arg(6).isnil()) return renderer.textShaders.widget(args.checkjstring(5), args.arg(6),
+                ImGui.getColorU32(r, g, b, a))
             ImGui.textColored(r, g, b, a, args.checkjstring(5))
             return NIL
         }

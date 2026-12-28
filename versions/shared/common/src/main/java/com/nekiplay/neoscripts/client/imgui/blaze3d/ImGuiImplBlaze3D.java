@@ -52,6 +52,9 @@ import org.slf4j.LoggerFactory;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.OptionalDouble;
+import java.util.Optional;
+import org.joml.Vector4f;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 
 /**
  * ImGui renderer implementation using the Blaze3D GPU abstraction layer.
@@ -396,6 +399,19 @@ public class ImGuiImplBlaze3D {
             vertexOffset += vtxSize;
             indexOffset += idxSize;
         }
+    }
+
+    public void drawMask(ImDrawData data, TextureTarget target) {
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
+        uploadDrawData(data, encoder);
+        try (var pass = encoder.createRenderPass(() -> "ImGui text mask",
+                // #if MC_26_4
+                //| net.minecraft.client.renderer.RenderPassLayouts.COLOR_ONLY,
+                // #endif
+                target.getColorTextureView(), Optional.of(new Vector4f(0f)))) {
+            if (data.getTotalVtxCount() > 0) renderDrawData(data, pass);
+        }
+        encoder.submit();
     }
 
     /**
