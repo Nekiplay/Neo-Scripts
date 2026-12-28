@@ -2,6 +2,11 @@ package com.nekiplay.neoscripts.client.features.lua.objects.render
 
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects
+import com.nekiplay.neoscripts.client.features.lua.ServerAssets
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
+import com.nekiplay.neoscripts.common.mixins.gui.ContainerBounds
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.world.item.ItemStack
 import imgui.ImGui
 import net.minecraft.client.Minecraft
 import org.luaj.vm2.LuaValue
@@ -13,7 +18,6 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
 
     companion object {
         private val reportedShaderErrors = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-        private val shaderSamplerName = Regex("[A-Za-z_][A-Za-z0-9_]*")
         private val shaderTargets2D = setOf("2d", "ui", "imgui", "hud")
     }
 
@@ -37,9 +41,9 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
 
             val source = request?.rawget("source") ?: input
             val resolved = script.serverAssets?.shaderSource(source) ?: source
-            val images = shaderImages(field("textures"))
-            val params = shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w"))
-            val color = shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a"))
+            val images = ItemShaders.shaderImages(field("textures"), script.serverAssets)
+            val params = ItemShaders.shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w"))
+            val color = ItemShaders.shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a"))
             if (mode == Mode.IMGUI) {
                 LuaPostEffects.use2D(resolved, images, params, color)
                 return TRUE
@@ -94,8 +98,52 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
             )
         }
     }
+}
 
-    private fun shaderVec4(value: LuaValue, default: Float, keys: List<String>): FloatArray {
+internal object ItemShaders {
+    private val shaderSamplerName = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
+    fun prepare(input: LuaValue, stack: ItemStack, assets: ServerAssets?, slot: Int? = null): LuaPostEffects.ItemEffect? {
+        if (input.isnil()) return null
+        fun field(name: String) = if (input.istable()) input.rawget(name) else LuaValue.NIL
+        val condition = field("condition")
+        if (!condition.isnil()) {
+            val item = LuaItemStack(stack.copy())
+            val selected = if (slot == null) condition.checkfunction().call(item)
+                else condition.checkfunction().call(item, LuaValue.valueOf(slot))
+            if (!selected.toboolean()) return null
+        }
+        val source = field("source").takeUnless { it.isnil() } ?: input
+        fun size(name: String, default: Double) = field(name).optdouble(default).toFloat().also {
+            require(it.isFinite() && it >= 0) { "Expected a non-negative finite $name" }
+        }
+        return LuaPostEffects.itemEffect(assets?.shaderSource(source) ?: source,
+            shaderImages(field("textures"), assets),
+            shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w")),
+            shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a")),
+            size("radius", 0.0), size("margin", 32.0), field("under").optboolean(false))
+    }
+
+    class Inventory(private val script: LuaClientScript) : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val screen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*> ?: return TRUE
+            val bounds = screen as? ContainerBounds ?: return TRUE
+            return try {
+                val input = args.checkvalue(1)
+                for (slot in screen.menu.slots) {
+                    if (!slot.isActive || !slot.hasItem()) continue
+                    val effect = prepare(input, slot.item, script.serverAssets, slot.index) ?: continue
+                    LuaPostEffects.guiItem(effect, (bounds.`neoscripts$getLeft`() + slot.x).toFloat(),
+                        (bounds.`neoscripts$getTop`() + slot.y).toFloat(), 1f)
+                }
+                TRUE
+            } catch (e: Exception) {
+                varargsOf(FALSE, valueOf(e.message ?: "Inventory shader failed"))
+            }
+        }
+    }
+
+    fun shaderVec4(value: LuaValue, default: Float, keys: List<String>): FloatArray {
         val result = floatArrayOf(default, default, default, default)
         if (value.isnil()) return result
         val table = value.checktable()
@@ -116,7 +164,7 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
         return result
     }
 
-    private fun shaderImages(value: LuaValue): Map<String, String> {
+    fun shaderImages(value: LuaValue, assets: ServerAssets?): Map<String, String> {
         if (value.isnil()) return emptyMap()
         val table = value.checktable()
         val keys = table.keys()
@@ -128,7 +176,7 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
                 "Invalid or reserved sampler: $name"
             }
             val path = table.rawget(key).checkjstring()
-            name to (script.serverAssets?.shaderImage(path) ?: path)
+            name to (assets?.shaderImage(path) ?: path)
         }
     }
 }

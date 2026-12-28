@@ -1,5 +1,10 @@
 package com.nekiplay.neoscripts.client.utils.render;
 
+import net.minecraft.client.gui.render.GuiItemAtlas;
+import net.minecraft.client.renderer.state.gui.GuiItemRenderState;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -135,6 +140,7 @@ public final class LuaPostEffects {
     private static boolean missingGeometry;
 
     public static void beginFrame() {
+        clearWorldItems();
         surfaces.clear();
         imagesByProgram.clear();
         blockProgram = null;
@@ -345,6 +351,146 @@ public final class LuaPostEffects {
         }
     }
 
+    public static final class ItemEffect {
+        private final UiEffect effect;
+        private final List<HandLayer> layers = new ArrayList<>();
+        private final List<SpecialHandMesh> meshes = new ArrayList<>();
+        private GuiItemAtlas.SlotView atlas;
+        private float x, y, scale;
+
+        private ItemEffect(UiEffect effect) {
+            this.effect = effect;
+        }
+
+        private void release() {
+            meshes.forEach(SpecialHandMesh::close);
+            meshes.clear();
+            layers.clear();
+        }
+    }
+
+    private static final List<ItemEffect> guiItems = new ArrayList<>();
+    private static final List<ItemEffect> worldItems = new ArrayList<>();
+    private static ItemEffect capturing;
+    private static TextureTarget itemMask;
+    private static final String ATLAS_FRAGMENT = """
+            #version 330
+            uniform sampler2D InSampler;
+            layout(std140) uniform Shader2D { vec4 rect; vec4 uv; vec4 color; vec4 shape; };
+            out vec4 fragColor;
+            void main() {
+                vec2 p = (gl_FragCoord.xy - rect.xy) / rect.zw;
+                if (any(lessThan(p, vec2(0))) || any(greaterThanEqual(p, vec2(1)))) discard;
+                fragColor = texture(InSampler, mix(uv.xy, uv.zw, p));
+            }
+            """;
+
+    public static ItemEffect itemEffect(LuaValue source, Map<String, String> images, float[] params,
+                                        float[] color, float radius, float margin, boolean under) throws IOException {
+        var pass = compile("2d_effect", source, images);
+        return new ItemEffect(new UiEffect(pass.program, pass.images, new float[4], radius, margin, params, color, under));
+    }
+
+    public static void guiItem(ItemEffect item, float x, float y, float scale) {
+        item.x = x;
+        item.y = y;
+        item.scale = scale;
+        guiItems.add(item);
+    }
+
+    public static void matchGuiItem(GuiItemRenderState state, GuiItemAtlas.SlotView slot) {
+        if (guiItems.isEmpty()) return;
+        var pose = state.pose();
+        float x = pose.m00() * state.x() + pose.m10() * state.y() + pose.m20();
+        float y = pose.m01() * state.x() + pose.m11() * state.y() + pose.m21();
+        for (var item : guiItems) {
+            if (Math.abs(item.x - x) < .01f && Math.abs(item.y - y) < .01f &&
+                    Math.abs(item.scale - pose.m00()) < .001f) item.atlas = slot;
+        }
+    }
+
+    public static void drawGuiItems(boolean under) {
+        if (guiItems.isEmpty()) return;
+        var mc = Minecraft.getInstance();
+        var main = mc.gameRenderer.mainRenderTarget();
+        float sx = (float) main.width / mc.getWindow().getGuiScaledWidth();
+        float sy = (float) main.height / mc.getWindow().getGuiScaledHeight();
+        try {
+            Program atlasProgram = null;
+            var encoder = RenderSystem.getDevice().createCommandEncoder();
+            for (var item : guiItems) {
+                var slot = item.atlas;
+                var e = item.effect;
+                if (slot == null || e.under != under) continue;
+                if (atlasProgram == null) {
+                    atlasProgram = compile("2d", LuaValue.valueOf(ATLAS_FRAGMENT), Map.of()).program;
+                    itemMask = ensureColorTarget(itemMask, "Lua item icon", main.width, main.height);
+                    snapshotItems(main, encoder);
+                }
+                float size = 16f * item.scale;
+                float[] rect = {item.x * sx, main.height - (item.y + size) * sy, size * sx, size * sy};
+                int[] clip = clipRect(rect, 0, main);
+                if (clip == null) continue;
+                float[] uv = {slot.u0(), slot.v1(), slot.u1(), slot.v0()};
+                renderInto(encoder, atlasProgram, itemMask, itemMask, scratch, Map.of(),
+                        uniformData(rect, 0, uv, e.color), true, clip, slot.textureView());
+                float unit = (sx + sy) * .5f;
+                renderEffect(encoder, new UiEffect(e.program, e.images, rect, e.radius * unit,
+                        e.margin * unit, e.params, e.color, under), itemMask, main, scratch);
+            }
+        } catch (IOException | RuntimeException e) {
+            com.mojang.logging.LogUtils.getLogger().error("GUI item shader failed", e);
+        }
+    }
+
+    private static void snapshotItems(RenderTarget main, CommandEncoder encoder) {
+        prepareScratch(main.width, main.height);
+        encoder.copyTextureToTexture(main.getColorTexture(), scratch.getColorTexture(),
+                0, 0, 0, 0, 0, main.width, main.height);
+    }
+
+    public static void submitWorldItem(ItemEffect item, ItemStackRenderState model, PoseStack pose,
+                                       SubmitNodeCollector queue) {
+        var previous = capturing;
+        capturing = item;
+        try {
+            if (item != null) worldItems.add(item);
+            model.submit(pose, queue, 0xF000F0, OverlayTexture.NO_OVERLAY, 0);
+        } finally {
+            capturing = previous;
+        }
+    }
+
+    private static void drawWorldItems(RenderTarget main) {
+        if (worldItems.isEmpty()) return;
+        try {
+            var encoder = RenderSystem.getDevice().createCommandEncoder();
+            snapshotItems(main, encoder);
+            for (var item : worldItems) {
+                if (item.layers.isEmpty() && item.meshes.isEmpty()) continue;
+                clearSilhouette();
+                item.layers.forEach(LuaPostEffects::drawLayer);
+                for (var mesh : item.meshes) {
+                    drawMaskBuffer(mesh.vertices(), mesh.indexCount(),
+                            mesh.texture() != null ? mesh.texture() : whiteTexture(), RenderPipelines.OUTLINE_NO_CULL);
+                }
+                var e = item.effect;
+                float[] rect = {0, 0, main.width, main.height};
+                renderInto(encoder, e.program, silhouetteMask, main, scratch, e.images,
+                        uniformData(rect, e.radius, e.params, e.color), false);
+            }
+        } catch (RuntimeException e) {
+            com.mojang.logging.LogUtils.getLogger().error("World item shader failed", e);
+        } finally {
+            clearWorldItems();
+        }
+    }
+
+    private static void clearWorldItems() {
+        worldItems.forEach(ItemEffect::release);
+        worldItems.clear();
+    }
+
     public static void selectHands(int main, int off) {
         var player = Minecraft.getInstance().player;
         boolean right = player != null && player.getMainArm() == HumanoidArm.RIGHT;
@@ -353,7 +499,12 @@ public final class LuaPostEffects {
     }
 
     public static void captureHand(ItemDisplayContext context, PoseStack pose, List<BakedQuad> quads) {
-        if ((held == null && combined == null) || quads.isEmpty()) return;
+        if (quads.isEmpty()) return;
+        if (capturing != null) {
+            capturing.layers.add(new HandLayer(new Matrix4f(pose.last().pose()), List.copyOf(quads), -1));
+            return;
+        }
+        if (held == null && combined == null) return;
         int color = switch (context) {
             case FIRST_PERSON_LEFT_HAND -> combined != null ? -1 : leftMask;
             case FIRST_PERSON_RIGHT_HAND -> combined != null ? -1 : rightMask;
@@ -374,8 +525,8 @@ public final class LuaPostEffects {
                                                // #endif
                                                int light, int overlay) {
         ItemDisplayContext context = WorldShaders.itemContext();
-        if (context == null || (held == null && combined == null)) return;
-        int color = switch (context) {
+        if (capturing == null && (context == null || (held == null && combined == null))) return;
+        int color = capturing != null ? -1 : switch (context) {
             case FIRST_PERSON_LEFT_HAND -> combined != null ? -1 : leftMask;
             case FIRST_PERSON_RIGHT_HAND -> combined != null ? -1 : rightMask;
             case THIRD_PERSON_LEFT_HAND -> {
@@ -404,7 +555,7 @@ public final class LuaPostEffects {
                     // Copy the mesh into a GPU-owned buffer before ByteBufferBuilder closes.
                     GpuBuffer vertices = RenderSystem.getDevice().createBuffer(
                             () -> "Held special model mask vertices", GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
-                    specialHandMeshes.add(new SpecialHandMesh(vertices, count, texture));
+                    (capturing == null ? specialHandMeshes : capturing.meshes).add(new SpecialHandMesh(vertices, count, texture));
                 }
             }
         }
@@ -666,6 +817,7 @@ public final class LuaPostEffects {
     }
 
     public static void clearHudShaders() {
+        guiItems.clear();
         hudShaders.clear();
     }
 
@@ -805,17 +957,19 @@ public final class LuaPostEffects {
 
     private static void renderEffect(CommandEncoder encoder, UiEffect effect, RenderTarget base,
                                      RenderTarget composite, RenderTarget main) {
-        int[] clip = null;
-        float[] rect = effect.rect;
-        float m = effect.margin;
+        int[] clip = clipRect(effect.rect, effect.margin, composite);
+        if (clip == null) return;
+        renderInto(encoder, effect.program, base, composite, main, effect.images,
+                uniformData(effect.rect, effect.radius, effect.params, effect.color), false, clip);
+    }
+
+    private static int[] clipRect(float[] rect, float m, RenderTarget composite) {
         int x0 = Math.max(0, (int)Math.floor(rect[0] - m));
         int y0 = Math.max(0, (int)Math.floor(rect[1] - m));
         int x1 = Math.min(composite.width, (int)Math.ceil(rect[0] + rect[2] + m));
         int y1 = Math.min(composite.height, (int)Math.ceil(rect[1] + rect[3] + m));
-        if (x1 <= x0 || y1 <= y0) return;
-        clip = new int[]{x0, y0, x1 - x0, y1 - y0};
-        renderInto(encoder, effect.program, base, composite, main, effect.images,
-                uniformData(effect.rect, effect.radius, effect.params, effect.color), false, clip);
+        if (x1 <= x0 || y1 <= y0) return null;
+        return new int[]{x0, y0, x1 - x0, y1 - y0};
     }
 
     private static void write2DParams(CommandEncoder encoder, float[] data) {
@@ -837,6 +991,7 @@ public final class LuaPostEffects {
             compositeSilhouette(blockProgram);
         }
         if (hasMask && outline != null) drawPass(outline, mask);
+        drawWorldItems(main);
     }
 
     private static void prepareScratch(int w, int h) {
@@ -861,6 +1016,12 @@ public final class LuaPostEffects {
     private static void renderInto(CommandEncoder encoder, Program program, RenderTarget input, RenderTarget output,
                                    RenderTarget scene, Map<String, AbstractTexture> images, float[] params,
                                    boolean clear, int[] scissor) {
+        renderInto(encoder, program, input, output, scene, images, params, clear, scissor, input.getColorTextureView());
+    }
+
+    private static void renderInto(CommandEncoder encoder, Program program, RenderTarget input, RenderTarget output,
+                                   RenderTarget scene, Map<String, AbstractTexture> images, float[] params,
+                                   boolean clear, int[] scissor, GpuTextureView sourceView) {
         if (program.compute != null) {
             program.compute.dispatch(input, output);
             return;
@@ -880,11 +1041,11 @@ public final class LuaPostEffects {
             // #endif
             RenderSystem.bindDefaultUniforms(pass);
             // #if MC_26_2
-            pass.bindTexture("InSampler", input.getColorTextureView(), sampler);
+            pass.bindTexture("InSampler", sourceView, sampler);
             if (program.depth) pass.bindTexture("DepthSampler", input.getDepthTextureView(), sampler);
             if (program.scene && scene != null) pass.bindTexture("SceneSampler", scene.getColorTextureView(), sampler);
             // #else
-            //| pass.setUniform("InSampler", input.getColorTextureView(), sampler);
+            //| pass.setUniform("InSampler", sourceView, sampler);
             //| if (program.depth) pass.setUniform("DepthSampler", input.getDepthTextureView(), sampler);
             //| if (program.scene && scene != null) pass.setUniform("SceneSampler", scene.getColorTextureView(), sampler);
             // #endif
@@ -907,6 +1068,9 @@ public final class LuaPostEffects {
 
     public static void close() {
         clearHudShaders();
+        clearWorldItems();
+        if (itemMask != null) itemMask.destroyBuffers();
+        itemMask = null;
         if (scratch != null) scratch.destroyBuffers();
         scratch = null;
         if (silhouetteMask != null) silhouetteMask.destroyBuffers();

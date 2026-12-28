@@ -77,6 +77,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             LuaValue.valueOf("renderRing") to RenderArcFunction(ArcShape.RING),
             LuaValue.valueOf("renderSector") to RenderArcFunction(ArcShape.SECTOR),
             LuaValue.valueOf("renderArcStroke") to RenderArcFunction(ArcShape.STROKE),
+            LuaValue.valueOf("renderInventoryShader") to ItemShaders.Inventory(script),
             LuaValue.valueOf("renderItemStack") to RenderItemStackFunction()
         ) + drawFunctions(false, ::drawPath)
     }
@@ -513,6 +514,11 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             if (!scale.isFinite() || scale <= 0f) return FALSE
             val owner = args.arg(5).touserdata() as? LivingEntity
             val decorations = args.optboolean(6, false)
+            val effect = try {
+                ItemShaders.prepare(args.arg(7), stack, script.serverAssets)
+            } catch (e: Exception) {
+                return varargsOf(FALSE, valueOf(e.message ?: "Item shader failed"))
+            }
             val pose = gui.pose()
             pose.pushMatrix()
             try {
@@ -523,6 +529,10 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
                     gui.item(owner, stack, 0, 0, 0)
                 } else {
                     gui.fakeItem(stack, 0, 0)
+                }
+                if (effect != null) {
+                    com.nekiplay.neoscripts.client.utils.render.LuaPostEffects.guiItem(
+                        effect, pose.m20(), pose.m21(), pose.m00())
                 }
                 if (decorations) gui.itemDecorations(mc.font, stack, 0, 0)
             } finally {

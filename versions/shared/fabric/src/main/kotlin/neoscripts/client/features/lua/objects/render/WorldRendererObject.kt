@@ -680,6 +680,11 @@ void main() {
             val seconds = System.nanoTime() / 1e9
             val spin = (seconds * speed % 360).toFloat()
             val rotation = worldRotation(args, i + 4)
+            val effect = try {
+                ItemShaders.prepare(args.arg(i + 7), stack, requestAssets)
+            } catch (e: Exception) {
+                return varargsOf(FALSE, valueOf(e.message ?: "Item shader failed"))
+            }
             val height = pos.y + bob * kotlin.math.sin(seconds * Math.PI)
             val state = ItemStackRenderState()
             mc.itemModelResolver.updateForTopItem(state, stack, ItemDisplayContext.FIXED, mc.level, null, 0)
@@ -695,7 +700,7 @@ void main() {
                 //| if (rotation != null) pose.rotate(rotation)
                 // #endif
                 pose.scale(scale, scale, scale)
-                model.submit(pose, queue, 0xF000F0, OverlayTexture.NO_OVERLAY, 0)
+                LuaPostEffects.submitWorldItem(effect, model, pose, queue)
             }
             return TRUE
         }

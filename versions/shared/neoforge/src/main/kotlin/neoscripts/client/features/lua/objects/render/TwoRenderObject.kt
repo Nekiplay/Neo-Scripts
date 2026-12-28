@@ -1,11 +1,10 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.render
 
+import net.minecraft.world.entity.LivingEntity
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.ClientMain.mcSafe as mc
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
-import com.nekiplay.neoscripts.client.sugar.isItem
-import com.nekiplay.neoscripts.client.sugar.toItem
 import net.minecraft.client.DeltaTracker
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -78,6 +77,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             LuaValue.valueOf("renderRing") to RenderArcFunction(ArcShape.RING),
             LuaValue.valueOf("renderSector") to RenderArcFunction(ArcShape.SECTOR),
             LuaValue.valueOf("renderArcStroke") to RenderArcFunction(ArcShape.STROKE),
+            LuaValue.valueOf("renderInventoryShader") to ItemShaders.Inventory(script),
             LuaValue.valueOf("renderItemStack") to RenderItemStackFunction()
         ) + drawFunctions(false, ::drawPath)
     }
@@ -503,30 +503,39 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
 
     private inner class RenderItemStackFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val ctx = context ?: return NIL
-
             if (args.narg() < 3) return NIL
-
-            val x = args.optint(1, 0)
-            val y = args.optint(2, 0)
-            val itemStackArg = args.arg(3)
+            val item = args.arg(3)
+            val stack = if (item is LuaItemStack) item.stack else item.touserdata() as? ItemStack ?: return NIL
+            if (stack.isEmpty) return FALSE
             val scale = args.optdouble(4, 1.0).toFloat()
-
-            val itemStack = if (itemStackArg.isItem()) itemStackArg.toItem() else null
-
-            if (itemStack != null) {
-                if (scale != 1.0f) {
-                    ctx.pose().pushMatrix()
-                    ctx.pose().translate(x.toFloat(), y.toFloat())
-                    ctx.pose().scale(scale, scale)
-                    ctx.fakeItem(itemStack, 0, 0)
-                    ctx.pose().popMatrix()
-                } else {
-                    ctx.fakeItem(itemStack, x, y)
-                }
-                return TRUE
+            if (!scale.isFinite() || scale <= 0f) return FALSE
+            val owner = args.arg(5).touserdata() as? LivingEntity
+            val decorations = args.optboolean(6, false)
+            val effect = try {
+                ItemShaders.prepare(args.arg(7), stack, script.serverAssets)
+            } catch (e: Exception) {
+                return varargsOf(FALSE, valueOf(e.message ?: "Item shader failed"))
             }
-            return NIL
+            val pose = gui.pose()
+            pose.pushMatrix()
+            try {
+                pose.translate(args.checkdouble(1).toFloat(), args.checkdouble(2).toFloat())
+                pose.scale(scale, scale)
+                // Keep the original stack and holder for component- and use-dependent models.
+                if (owner != null) {
+                    gui.item(owner, stack, 0, 0, 0)
+                } else {
+                    gui.fakeItem(stack, 0, 0)
+                }
+                if (effect != null) {
+                    com.nekiplay.neoscripts.client.utils.render.LuaPostEffects.guiItem(
+                        effect, pose.m20(), pose.m21(), pose.m00())
+                }
+                if (decorations) gui.itemDecorations(mc.font, stack, 0, 0)
+            } finally {
+                pose.popMatrix()
+            }
+            return TRUE
         }
     }
 
