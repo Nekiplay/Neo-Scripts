@@ -8,6 +8,9 @@ import com.mojang.blaze3d.systems.RenderSystem
 import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects
 import org.joml.Vector4f
 import imgui.ImGui
+import imgui.ImDrawData
+import com.mojang.blaze3d.pipeline.TextureTarget
+import com.nekiplay.neoscripts.client.features.lua.objects.misc.imgui.ImGuiText
 import imgui.internal.ImGuiContext
 import imgui.flag.*
 import imgui.gl3.ImGuiImplGl3
@@ -26,6 +29,7 @@ internal class ScriptRenderer(private val script: LuaClientScript) {
     private val sdl = ImGuiImplSdl3()
     private var imGuiImplGl3: ImGuiImplGl3? = null
     private var imGuiImplBlaze3D: ImGuiImplBlaze3D? = null
+    val textShaders = ImGuiText(script)
     private var context: ImGuiContext? = null
     private var sdlReady = false
     private var typing = false
@@ -103,14 +107,6 @@ internal class ScriptRenderer(private val script: LuaClientScript) {
                 val directStateAccess = (backend as GlDeviceMixin).directStateAccess
                 val frameBufferCache = (backend as GlDeviceMixin).frameBufferCache
                 val stateManager = backend.stateManager
-                val colorTextures =
-                    mutableListOf<FrameBufferAttachment?>(framebuffer.getColorTexture() as FrameBufferAttachment?)
-                stateManager._glBindFramebuffer(
-                    GL30C.GL_FRAMEBUFFER,
-                    frameBufferCache.getFbo(directStateAccess, colorTextures, null)
-                )
-                GL11C.glViewport(0, 0, framebuffer.width, framebuffer.height)
-
                 imGuiImplGl3?.newFrame()
                 sdl.newFrame()
                 ImGui.newFrame()
@@ -119,9 +115,7 @@ internal class ScriptRenderer(private val script: LuaClientScript) {
                 script.onImGuiRenderEvent()
 
                 ImGui.render()
-                val drawData = ImGui.getDrawData()
-                if (LuaPostEffects.has2D() && drawData.cmdListsCount > 0 && drawData.totalVtxCount > 0) {
-                    val canvas = LuaPostEffects.prepare2D(framebuffer.width, framebuffer.height)
+                fun renderLayer(canvas: TextureTarget, data: ImDrawData) {
                     val canvasTextures =
                         mutableListOf<FrameBufferAttachment?>(canvas.getColorTexture() as FrameBufferAttachment?)
                     stateManager._glBindFramebuffer(
@@ -133,10 +127,22 @@ internal class ScriptRenderer(private val script: LuaClientScript) {
                     GL11C.glColorMask(true, true, true, true)
                     GL11C.glClearColor(0f, 0f, 0f, 0f)
                     GL11C.glClear(GL11C.GL_COLOR_BUFFER_BIT)
-                    imGuiImplGl3?.renderDrawData(drawData)
+                    imGuiImplGl3?.renderDrawData(data)
                     stateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0)
+                }
+                textShaders.flush(::renderLayer)
+                val drawData = ImGui.getDrawData()
+                if (LuaPostEffects.has2D() && drawData.cmdListsCount > 0 && drawData.totalVtxCount > 0) {
+                    renderLayer(LuaPostEffects.prepare2D(framebuffer.width, framebuffer.height), drawData)
                     LuaPostEffects.draw2D(framebuffer)
                 } else {
+                    val colorTextures =
+                        mutableListOf<FrameBufferAttachment?>(framebuffer.getColorTexture() as FrameBufferAttachment?)
+                    stateManager._glBindFramebuffer(
+                        GL30C.GL_FRAMEBUFFER,
+                        frameBufferCache.getFbo(directStateAccess, colorTextures, null)
+                    )
+                    GL11C.glViewport(0, 0, framebuffer.width, framebuffer.height)
                     imGuiImplGl3?.renderDrawData(drawData)
                     stateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0)
                 }
@@ -153,6 +159,7 @@ internal class ScriptRenderer(private val script: LuaClientScript) {
 
                     ImGui.render()
 
+                    textShaders.flush { canvas, data -> imGuiImplBlaze3D!!.drawMask(data, canvas) }
                     val drawData = ImGui.getDrawData()
                     if (drawData.cmdListsCount <= 0 || drawData.totalVtxCount <= 0) return
                     val device = RenderSystem.getDevice()
@@ -196,6 +203,7 @@ internal class ScriptRenderer(private val script: LuaClientScript) {
                 SDLVideo.SDL_GL_MakeCurrent(window, pointer)
             }
         } finally {
+            textShaders.clear()
             LuaPostEffects.clear2D()
             ImGui.setCurrentContext(previous)
         }
@@ -203,6 +211,7 @@ internal class ScriptRenderer(private val script: LuaClientScript) {
 
     private fun disposeContext(current: ImGuiContext) {
         try {
+            textShaders.close()
             imGuiImplGl3?.shutdown()
             imGuiImplBlaze3D?.dispose()
             if (typing) Minecraft.getInstance().textInputManager().stopTextInput(this)

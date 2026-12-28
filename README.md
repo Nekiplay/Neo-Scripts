@@ -49,6 +49,7 @@ See [the source layout](versions/README.md) for shared code and version-specific
 
 ### Misc:
 - [Lua GUI buttons](GuiButtons.md) · [Example](examples/client/gui_buttons.lua)
+- [Orbit radial menu and customization guide](examples/client/orbit.md) · [ImGui text shaders](examples/client/imgui_text.lua)
 - [Lua wheel example](examples/client/keyvent_wheel.lua)
 - [Lua API](https://neoscripts.qzz.io/wiki/26.2), [Forum](https://neoscripts.qzz.io/), [Discord](https://discord.gg/GHXSpYAEgh)
 

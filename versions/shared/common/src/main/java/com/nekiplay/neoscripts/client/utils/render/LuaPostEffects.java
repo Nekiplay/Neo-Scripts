@@ -190,8 +190,9 @@ public final class LuaPostEffects {
         String target = key.target();
         boolean mask = target.equals("draw_mask") || target.equals("draw_mask_prepass");
         boolean depth = target.equals("world") || mask;
-        boolean params = mask || target.equals("2d") || target.equals("2d_effect");
-        boolean scene = params || target.equals("held_composite");
+        boolean ui = target.equals("2d") || target.equals("2d_effect");
+        boolean params = mask || ui || target.equals("imgui_text");
+        boolean scene = mask || ui || target.equals("held_composite");
         boolean blend = target.equals("draw_mask") || target.equals("2d_effect") || target.equals("2d_blend");
         var id = Identifier.fromNamespaceAndPath("neoscripts", "post/lua_" + serial++);
         // #if MC_26_2
@@ -280,7 +281,8 @@ public final class LuaPostEffects {
             throw new IOException("Named textures require a graphics pass");
         if (WorldShaders.isSurface(stage) && key.stages().containsKey("compute"))
             throw new IOException("Surface shaders require a fragment stage");
-        if ((stage.equals("2d_effect") || stage.startsWith("draw_mask")) && key.stages().containsKey("compute"))
+        if (key.stages().containsKey("compute") &&
+                (stage.equals("2d_effect") || stage.equals("imgui_text") || stage.startsWith("draw_mask")))
             throw new IOException("Mask and rectangle effects require a graphics pass");
         String previousFailure = failedPrograms.get(key);
         if (previousFailure != null) throw new IOException(previousFailure);
@@ -1218,6 +1220,49 @@ public final class LuaPostEffects {
         }
     }
 
+    // Each script finishes drawing before the next one starts. Reuse this pair
+    // across scripts and keep the regular 2D layer free for whole-UI effects.
+    private static TextureTarget textMask, textAtlas;
+
+    public static final class TextPass {
+        private final Compiled compiled;
+        private final float[] uniforms;
+        private final int[] clip;
+
+        public TextPass(LuaValue source, Map<String, String> images, float[] params, float[] color,
+                        int width, int height, int margin) throws IOException {
+            compiled = compile("imgui_text", source, images);
+            uniforms = uniformData(new float[]{0, 0, width, height}, margin, params, color);
+            clip = new int[]{0, 0, width + 2 * margin, height + 2 * margin};
+        }
+
+        public void place(int left, int bottom) {
+            clip[0] = left;
+            clip[1] = bottom;
+            uniforms[0] = left + uniforms[12];
+            uniforms[1] = bottom + uniforms[12];
+        }
+    }
+
+    public static TextureTarget prepareText(int width, int height) {
+        textMask = ensureColorTarget(textMask, "ImGui glyph mask", width, height);
+        textAtlas = ensureColorTarget(textAtlas, "ImGui shaded labels", width, height);
+        return textAtlas;
+    }
+
+    public static TextureTarget textMask() { return textMask; }
+
+    public static void shadeText(List<TextPass> passes) {
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
+        encoder.clearColorTexture(textAtlas.getColorTexture(), new Vector4f(0f));
+        for (var pass : passes) {
+            // ImGui performs the alpha blend when it draws the resulting image.
+            renderInto(encoder, pass.compiled.program, textMask, textAtlas, null,
+                    pass.compiled.images, pass.uniforms, false, pass.clip);
+        }
+        encoder.submit();
+    }
+
     public static TextureTarget prepare2D(int width, int height) {
         uiCanvas = ensureColorTarget(uiCanvas, "Lua 2D layer", width, height);
         uiLayer = ensureColorTarget(uiLayer, "Lua 2D input", width, height);
@@ -1461,6 +1506,10 @@ public final class LuaPostEffects {
         silhouetteMask = null;
         if (heldIntermediate != null) heldIntermediate.destroyBuffers();
         heldIntermediate = null;
+        if (textMask != null) textMask.destroyBuffers();
+        textMask = null;
+        if (textAtlas != null) textAtlas.destroyBuffers();
+        textAtlas = null;
         if (uiCanvas != null) uiCanvas.destroyBuffers();
         uiCanvas = null;
         if (uiLayer != null) uiLayer.destroyBuffers();
