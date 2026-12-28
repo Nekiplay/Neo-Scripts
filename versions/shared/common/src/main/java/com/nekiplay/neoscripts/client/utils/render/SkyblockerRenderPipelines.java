@@ -1,6 +1,7 @@
 package com.nekiplay.neoscripts.client.utils.render;
 
 import com.mojang.blaze3d.PrimitiveTopology;
+import com.mojang.blaze3d.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.nekiplay.neoscripts.ClientMain;
@@ -63,6 +64,8 @@ public class SkyblockerRenderPipelines {
     /** Similar to {@link RenderPipelines#GUI_TEXTURED} */
     public static final RenderPipeline TEXTURE = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GUI_TEXTURED_SNIPPET)
             .withLocation(Identifier.fromNamespaceAndPath("neoscripts", "pipeline/texture"))
+            // GUI textures have no depth state. World faces must test terrain and occlude later faces.
+            .withDepthStencilState(DepthStencilState.DEFAULT)
             .withCull(false)
             .build());
     public static final RenderPipeline TEXTURE_THROUGH_WALLS = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GUI_TEXTURED_SNIPPET)
