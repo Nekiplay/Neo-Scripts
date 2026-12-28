@@ -81,8 +81,8 @@ kotlin.jvmToolchain(25)
 neoForge {
     enable {
         version = project.property("neoforge_version").toString()
-        // Use NeoForge's binary patches for 26.4 to avoid decompiling the entire game.
-        if (mc == "26.4") isDisableRecompilation = true
+        // Use NeoForge's binary patches to avoid decompiling the entire game.
+        isDisableRecompilation = true
     }
 
     runs {
