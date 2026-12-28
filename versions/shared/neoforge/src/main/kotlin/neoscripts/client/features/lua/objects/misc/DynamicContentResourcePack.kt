@@ -59,7 +59,7 @@ object DynamicContentResourcePack : PackResources {
     val repositorySource: RepositorySource = RepositorySource { consumer ->
         // This resource source is shared by the dedicated server PackRepository.
         // ReliefModels links Minecraft.client.Minecraft and must only be offered in a client JVM.
-        if (net.fabricmc.loader.api.FabricLoader.getInstance().environmentType == net.fabricmc.api.EnvType.CLIENT) {
+        if (com.nekiplay.neoscripts.common.util.NeoPlatform.isClient) {
             consumer.accept(createPack())
             consumer.accept(ReliefModels.createPack())
         }
