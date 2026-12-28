@@ -1,6 +1,10 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.render
 
 import com.google.gson.JsonObject
+import com.mojang.blaze3d.vertex.PoseStack
+import net.minecraft.client.model.geom.EntityModelSet
+import net.minecraft.client.model.geom.ModelLayerLocation
+import net.minecraft.client.model.geom.ModelLayers
 import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects
 import com.nekiplay.neoscripts.client.utils.render.primitive.PrimitiveRenderer
 import com.nekiplay.neoscripts.client.utils.render.primitive.TexturedQuadRenderer
@@ -68,13 +72,60 @@ private object Models {
             if (file != null && path == id.withPath("models/${id.path}.json")) return file.readText()
             return manager.getResource(path).orElse(null)?.openAsReader()?.use { it.readText() }
         }
-        val json = BlockModels.resolveJson(id, ::read, overrides) ?: error("Model not found: $name")
-        val faces = modelFaces(json)
+        val faces = when (id.toString()) {
+            "minecraft:player_armor", "minecraft:player_slim_armor" ->
+                armorFaces(client.entityModels, id.path == "player_slim_armor", overrides)
+            else -> {
+                val json = BlockModels.resolveJson(id, ::read, overrides) ?: error("Model not found: $name")
+                modelFaces(json)
+            }
+        }
         require(faces.isNotEmpty()) { "Expected a model with elements and faces" }
         if (cache.size >= 128) cache.remove(cache.keys.first())
         cache[key] = faces
         return faces
     }
+}
+
+private fun modelTexture(texture: String): Identifier {
+    val resource = Identifier.parse(texture)
+    require(resource.path.split('/').none { it == ".." || it == "." })
+    // Local PNGs are already registered with the texture manager.
+    if (resource.namespace == "neoscripts" && resource.path.startsWith("texture_")) return resource
+    val relative = resource.path.removePrefix("textures/").removeSuffix(".png")
+    return resource.withPath("textures/$relative.png")
+}
+
+internal fun armorFaces(models: EntityModelSet, slim: Boolean, textures: Map<String, String>): List<ModelFace> = buildList {
+    val layers = if (slim) ModelLayers.PLAYER_SLIM_ARMOR else ModelLayers.PLAYER_ARMOR
+    val armor = modelTexture(textures["armor"] ?: "minecraft:entity/equipment/humanoid/diamond")
+    val leggings = modelTexture(textures["leggings"] ?: "minecraft:entity/equipment/humanoid_leggings/diamond")
+    val stack = PoseStack()
+    // Humanoid coordinates point down from the shoulders and face negative Z.
+    stack.translate(0f, .5f, 0f)
+    stack.scale(1f, -1f, -1f)
+    fun layer(key: ModelLayerLocation, texture: Identifier, vararg parts: String) {
+        val root = models.bakeLayer(key)
+        for (part in parts) {
+            if (!root.hasChild(part)) continue
+            root.getChild(part).visit(stack) { pose, _, _, cube ->
+                for (polygon in cube.polygons) {
+                    val vertices = polygon.vertices()
+                    // Vanilla polygons start at the upper right. Keep mirrored UVs intact.
+                    val points = List(4) { i ->
+                        val v = vertices[(i + 1) % 4]
+                        pose.pose().transformPosition(Vector3f(v.worldX(), v.worldY(), v.worldZ()))
+                    }
+                    val uv = floatArrayOf(vertices[1].u(), vertices[1].v(), vertices[3].u(), vertices[3].v())
+                    add(ModelFace(texture, points, uv))
+                }
+            }
+        }
+    }
+    layer(layers.head(), armor, "head")
+    layer(layers.chest(), armor, "body", "left_arm", "right_arm")
+    layer(layers.legs(), leggings, "body", "left_leg", "right_leg")
+    layer(layers.feet(), armor, "left_leg", "right_leg")
 }
 
 private fun JsonObject.vector(key: String): Vector3f {
@@ -117,14 +168,7 @@ internal fun modelFaces(json: JsonObject): List<ModelFace> = buildList {
             val slot = face.get("texture").asString
             val texture = if (slot.startsWith("#")) textures.get(slot.drop(1))?.asString
                 ?: error("Missing texture $slot") else slot
-            val resource = Identifier.parse(texture)
-            require(resource.path.split('/').none { it == ".." || it == "." })
-            val path = if (resource.namespace == "neoscripts" && resource.path.startsWith("texture_")) {
-                resource // Registered by loadTexture for a local PNG.
-            } else {
-                val relative = resource.path.removePrefix("textures/").removeSuffix(".png")
-                resource.withPath("textures/$relative.png")
-            }
+            val path = modelTexture(texture)
             val (corners, defaults) = when (side) {
                 "south" -> "6457" to floatArrayOf(a.x,16-b.y,b.x,16-a.y)
                 "north" -> "3102" to floatArrayOf(16-b.x,16-b.y,16-a.x,16-a.y)
