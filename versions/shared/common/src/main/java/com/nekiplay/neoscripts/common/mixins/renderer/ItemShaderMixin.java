@@ -67,7 +67,8 @@ abstract class ItemShaderMixin {
         // #endif
     }
 
-    @Inject(method = "submitModel", at = @At("HEAD"))
+    // Capture the original texture and UV mapping before the shader overrides them.
+    @Inject(method = "submitModel", at = @At("HEAD"), order = 900)
     private <S> void neo$captureSpecial(Model<? super S> model, S state, PoseStack pose, RenderType type,
                                        // #if MC_26_2
                                        int light, int overlay, int color, TextureAtlasSprite sprite,
@@ -79,7 +80,7 @@ abstract class ItemShaderMixin {
                                        // #else
                                        //| int outline, CallbackInfo ci) {
                                        // #endif
-        LuaPostEffects.captureSpecialHandModel(model, state, pose, light, overlay);
+        LuaPostEffects.captureSpecialHandModel(model, state, pose, type, sprite, light, overlay);
     }
 
     @ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true)

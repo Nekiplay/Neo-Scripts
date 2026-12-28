@@ -11,6 +11,15 @@ import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import com.nekiplay.neoscripts.common.mixins.renderer.RenderTypeAccessor;
+import com.nekiplay.neoscripts.common.mixins.renderer.RenderSetupAccessor;
+import com.nekiplay.neoscripts.common.mixins.renderer.TextureBindingAccessor;
+// #if MC_26_2
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+// #else
+//| import net.minecraft.client.renderer.texture.UvMapping;
+// #endif
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -117,7 +126,7 @@ public final class LuaPostEffects {
     private static boolean armCaptured;
     private static int leftMask, rightMask;
     private record HandLayer(Matrix4f pose, List<BakedQuad> quads, int color) {}
-    private record SpecialHandMesh(GpuBuffer vertices, int indexCount) implements AutoCloseable {
+    private record SpecialHandMesh(GpuBuffer vertices, int indexCount, Identifier texture) implements AutoCloseable {
         @Override public void close() { vertices.close(); }
     }
     private static final List<HandLayer> handLayers = new ArrayList<>();
@@ -357,12 +366,18 @@ public final class LuaPostEffects {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    public static void captureSpecialHandModel(Model model, Object state, PoseStack pose, int light, int overlay) {
+    public static void captureSpecialHandModel(Model model, Object state, PoseStack pose, RenderType type,
+                                               // #if MC_26_2
+                                               TextureAtlasSprite sprite,
+                                               // #else
+                                               //| UvMapping sprite,
+                                               // #endif
+                                               int light, int overlay) {
         ItemDisplayContext context = WorldShaders.itemContext();
-        if (context == null || held == null) return;
+        if (context == null || (held == null && combined == null)) return;
         int color = switch (context) {
-            case FIRST_PERSON_LEFT_HAND -> leftMask;
-            case FIRST_PERSON_RIGHT_HAND -> rightMask;
+            case FIRST_PERSON_LEFT_HAND -> combined != null ? -1 : leftMask;
+            case FIRST_PERSON_RIGHT_HAND -> combined != null ? -1 : rightMask;
             case THIRD_PERSON_LEFT_HAND -> {
                 Identifier image = WorldShaders.get("third_person_held");
                 yield image == null ? 0 : -1;
@@ -378,14 +393,18 @@ public final class LuaPostEffects {
         try (var bytes = new ByteBufferBuilder(4096)) {
             var out = new BufferBuilder(bytes, PrimitiveTopology.QUADS, format);
             model.setupAnim(state);
-            model.renderToBuffer(pose, out, light, overlay, color);
+            model.renderToBuffer(pose, sprite == null ? out : sprite.wrap(out), light, overlay, color);
             try (MeshData mesh = out.build()) {
                 if (mesh != null) {
+                    // The outline shader discards transparent texels, including the empty hat layer of a skull.
+                    var setup = ((RenderTypeAccessor) type).neo$state();
+                    var binding = ((RenderSetupAccessor) (Object) setup).neo$textures().get("Sampler0");
+                    Identifier texture = binding instanceof TextureBindingAccessor b ? b.neo$location() : null;
                     int count = mesh.drawState().indexCount();
                     // Copy the mesh into a GPU-owned buffer before ByteBufferBuilder closes.
                     GpuBuffer vertices = RenderSystem.getDevice().createBuffer(
                             () -> "Held special model mask vertices", GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
-                    specialHandMeshes.add(new SpecialHandMesh(vertices, count));
+                    specialHandMeshes.add(new SpecialHandMesh(vertices, count, texture));
                 }
             }
         }
@@ -521,10 +540,10 @@ public final class LuaPostEffects {
     }
 
     private static void drawSpecialHandMeshes() {
-        Identifier white = whiteTexture();
         try {
             for (var mesh : specialHandMeshes) {
-                drawMaskBuffer(mesh.vertices(), mesh.indexCount(), white, RenderPipelines.OUTLINE_NO_CULL);
+                drawMaskBuffer(mesh.vertices(), mesh.indexCount(),
+                        mesh.texture() != null ? mesh.texture() : whiteTexture(), RenderPipelines.OUTLINE_NO_CULL);
             }
         } finally {
             specialHandMeshes.forEach(SpecialHandMesh::close);
