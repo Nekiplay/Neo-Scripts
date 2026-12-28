@@ -546,7 +546,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             }
         }
 
-        private fun extractSprite(stack: ItemStack, display: ItemDisplayContext = ItemDisplayContext.GUI, owner: Entity? = null): TextureAtlasSprite? {
+        internal fun extractSprite(stack: ItemStack, display: ItemDisplayContext = ItemDisplayContext.GUI, owner: Entity? = null): TextureAtlasSprite? {
             val mc = Minecraft.getInstance()
             return try {
                 val state = ItemStackRenderState()

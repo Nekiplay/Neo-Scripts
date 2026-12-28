@@ -1,6 +1,9 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.misc
 
 import com.mojang.blaze3d.platform.NativeImage
+import com.nekiplay.neoscripts.common.features.lua.TextureResources
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
+import net.minecraft.client.renderer.texture.TextureAtlasSprite
 import com.nekiplay.neoscripts.client.features.lua.ServerAssets
 import com.nekiplay.neoscripts.common.features.lua.RuntimeItems
 import com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks
@@ -140,7 +143,21 @@ internal object ReliefModels {
         if (sessionModels.remove(owner) != null) reload()
     }
 
+    private fun textureSource(sprite: TextureAtlasSprite): TextureResources.Source? {
+        val id = sprite.contents().name()
+        if (id == MissingTextureAtlasSprite.getLocation()) return null
+        val file = id.withPath("textures/${id.path}.png")
+        val resource = Minecraft.getInstance().resourceManager.getResource(file).orElse(null) ?: return null
+        return TextureResources.Source(file, resource.sourcePackId())
+    }
+
     fun createPack(): Pack {
+        TextureResources.item = { stack -> Textures.extractSprite(stack)?.let(::textureSource) }
+        TextureResources.block = { state ->
+            if (state.isAir) null else textureSource(
+                Minecraft.getInstance().modelManager.blockStateModelSet.getParticleMaterial(state).sprite()
+            )
+        }
         com.nekiplay.neoscripts.common.features.lua.BlockModels.read = { path ->
             Minecraft.getInstance().resourceManager.getResource(path).orElse(null)
                 ?.openAsReader()?.use { it.readText() }

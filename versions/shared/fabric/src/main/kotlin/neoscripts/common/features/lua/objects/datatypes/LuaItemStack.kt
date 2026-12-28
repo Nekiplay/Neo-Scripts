@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.common.features.lua.objects.datatypes
 
+import com.nekiplay.neoscripts.common.features.lua.TextureResources
 import com.nekiplay.neoscripts.ClientMain.mc
 import com.nekiplay.neoscripts.client.sugar.getFormattedString
 import com.nekiplay.neoscripts.client.sugar.getHeadTexture
@@ -59,9 +60,15 @@ import org.luaj.vm2.lib.jse.JavaInstance
 class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
 
     override fun get(key: LuaValue): LuaValue {
+        val field = key.tojstring()
+        if (field == "texture" || field == "texture_pack" || field == "getTexture") {
+            return TextureResources.field(field) {
+                if (stack.isEmpty) null else TextureResources.item?.invoke(stack)
+            }
+        }
         if (stack.isEmpty) return NIL
 
-        return when (val field = key.tojstring()) {
+        return when (field) {
             "javaClass", "class" -> JavaInstance(stack);
             "count" -> valueOf(stack.count.toDouble())
             "max_count" -> valueOf(stack.maxStackSize.toDouble())
