@@ -77,7 +77,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             LuaValue.valueOf("renderRing") to RenderArcFunction(ArcShape.RING),
             LuaValue.valueOf("renderSector") to RenderArcFunction(ArcShape.SECTOR),
             LuaValue.valueOf("renderArcStroke") to RenderArcFunction(ArcShape.STROKE),
-            LuaValue.valueOf("renderInventoryShader") to ItemShaders.Inventory(script),
+            LuaValue.valueOf("renderInventoryShader") to MaskShaders.Inventory(script),
             LuaValue.valueOf("renderItemStack") to RenderItemStackFunction()
         ) + drawFunctions(false, ::drawPath)
     }
@@ -158,6 +158,17 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
 
             val textRenderer: Font? = mc.font
             if (textRenderer != null) {
+                if (!args.arg(10).isnil()) {
+                    try {
+                        val effect = MaskShaders.text(args.arg(10), text, script.serverAssets)
+                        if (effect != null && text.isNotEmpty()) {
+                            com.nekiplay.neoscripts.client.utils.render.LuaPostEffects.guiText(
+                                effect, textRenderer, text, ctx.pose(), x, y, scale, color, shadow)
+                        }
+                    } catch (e: Exception) {
+                        return varargsOf(FALSE, valueOf(e.message ?: "Text shader failed"))
+                    }
+                }
                 if (scale != 1.0f) {
                     ctx.pose().pushMatrix()
                     ctx.pose().translate(x.toFloat(), y.toFloat())
@@ -515,7 +526,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             val owner = args.arg(5).touserdata() as? LivingEntity
             val decorations = args.optboolean(6, false)
             val effect = try {
-                ItemShaders.prepare(args.arg(7), stack, script.serverAssets)
+                MaskShaders.prepare(args.arg(7), stack, script.serverAssets)
             } catch (e: Exception) {
                 return varargsOf(FALSE, valueOf(e.message ?: "Item shader failed"))
             }

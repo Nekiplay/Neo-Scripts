@@ -681,7 +681,7 @@ void main() {
             val spin = (seconds * speed % 360).toFloat()
             val rotation = worldRotation(args, i + 4)
             val effect = try {
-                ItemShaders.prepare(args.arg(i + 7), stack, requestAssets)
+                MaskShaders.prepare(args.arg(i + 7), stack, requestAssets)
             } catch (e: Exception) {
                 return varargsOf(FALSE, valueOf(e.message ?: "Item shader failed"))
             }
@@ -734,6 +734,11 @@ void main() {
 
             val throughWalls = args.optboolean(offset + 5, true)
 
+            val effect = try {
+                MaskShaders.text(args.arg(offset + 9), text, requestAssets)
+            } catch (e: Exception) {
+                return varargsOf(FALSE, valueOf(e.message ?: "Text shader failed"))
+            }
             val glyphs = getOrPrepareGlyphs(text, color)
 
             context.submitTextPrepared(
@@ -742,7 +747,7 @@ void main() {
                 scale,
                 0.5f,
                 throughWalls,
-                worldRotation(args, offset + 6)
+                worldRotation(args, offset + 6), effect
             )
             return TRUE
         }

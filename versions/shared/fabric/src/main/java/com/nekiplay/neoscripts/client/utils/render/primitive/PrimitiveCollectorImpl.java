@@ -17,6 +17,7 @@ import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.client.renderer.v1.render.AltModelBlockRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.state.BeaconRenderState;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -259,18 +260,18 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         float xOffset = -textRenderer.width(text) / 2f;
         Font.PreparedText glyphs = textRenderer.prepareText(text, xOffset, yOffset, color, false, false, 0);
 
-        submitTextPrepared(glyphs, pos, scale, yOffset, throughWalls, null);
+        submitTextPrepared(glyphs, pos, scale, yOffset, throughWalls, null, null);
     }
 
     @Override
-    public void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls, org.joml.Quaternionf rotation) {
+    public void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls, org.joml.Quaternionf rotation, LuaPostEffects.MaskEffect effect) {
         ensureNotFrozen();
 
         if (this.textStates == null) {
             this.textStates = new ArrayList<>();
         }
 
-        TextRenderState state = new TextRenderState(glyphs, pos, scale * 0.025f, yOffset, throughWalls, rotation);
+        TextRenderState state = new TextRenderState(glyphs, pos, scale * 0.025f, yOffset, throughWalls, rotation, effect);
         this.textStates.add(state);
     }
 

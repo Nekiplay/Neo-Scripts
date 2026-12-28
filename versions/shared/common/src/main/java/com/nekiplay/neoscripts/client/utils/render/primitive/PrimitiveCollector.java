@@ -1,6 +1,7 @@
 package com.nekiplay.neoscripts.client.utils.render.primitive;
 
 import net.minecraft.client.gui.Font;
+import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -69,7 +70,7 @@ public interface PrimitiveCollector {
     /**
      * Submits pre-shaped text, avoiding repeated glyph preparation for static text.
      */
-    void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls, org.joml.Quaternionf rotation);
+    void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls, org.joml.Quaternionf rotation, LuaPostEffects.MaskEffect effect);
 
     /**
      * Submits a cylinder without the top or bottom faces.

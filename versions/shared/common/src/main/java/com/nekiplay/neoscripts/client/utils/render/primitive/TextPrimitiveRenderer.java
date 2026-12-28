@@ -22,7 +22,7 @@ public final class TextPrimitiveRenderer implements PrimitiveRenderer<TextRender
     private static final @Nullable RenderPipeline CAXTON_SEE_THROUGH = CaxtonCompatibility.getSeeThroughTextPipeline().orElse(null);
     private static final @Nullable RenderPipeline CAXTON_NORMAL = CaxtonCompatibility.getTextPipeline().orElse(null);
 
-    private static RenderPipeline getPipeline(boolean seeThrough, boolean intensity) {
+    public static RenderPipeline getPipeline(boolean seeThrough, boolean intensity) {
         if (seeThrough) {
             return CAXTON_SEE_THROUGH != null ? CAXTON_SEE_THROUGH : (intensity ? RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH : RenderPipelines.TEXT_SEE_THROUGH);
         } else {
@@ -38,6 +38,11 @@ public final class TextPrimitiveRenderer implements PrimitiveRenderer<TextRender
                 .translate((float) (state.pos().x() - cameraState.pos.x()), (float) (state.pos().y() - cameraState.pos.y()), (float) (state.pos().z() - cameraState.pos.z()))
                 .rotate(state.rotation() != null ? state.rotation() : cameraState.orientation)
                 .scale(state.scale(), -state.scale(), state.scale());
+
+        if (state.effect() != null) {
+            com.nekiplay.neoscripts.client.utils.render.LuaPostEffects.worldText(
+                    state.effect(), state.glyphs(), positionMatrix, cameraState.viewRotationMatrix, state.throughWalls());
+        }
 
         state.glyphs().visit(new Font.GlyphVisitor() {
             @Override

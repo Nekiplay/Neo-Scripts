@@ -42,9 +42,9 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
 
             val source = request?.rawget("source") ?: input
             val resolved = script.serverAssets?.shaderSource(source) ?: source
-            val images = ItemShaders.shaderImages(field("textures"), script.serverAssets)
-            val params = ItemShaders.shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w"))
-            val color = ItemShaders.shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a"))
+            val images = MaskShaders.shaderImages(field("textures"), script.serverAssets)
+            val params = MaskShaders.shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w"))
+            val color = MaskShaders.shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a"))
             if (mode == Mode.IMGUI) {
                 LuaPostEffects.use2D(resolved, images, params, color)
                 return TRUE
@@ -101,24 +101,30 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
     }
 }
 
-internal object ItemShaders {
+internal object MaskShaders {
     private val shaderSamplerName = Regex("[A-Za-z_][A-Za-z0-9_]*")
 
-    fun prepare(input: LuaValue, stack: ItemStack, assets: ServerAssets?, slot: Int? = null): LuaPostEffects.ItemEffect? {
+    fun prepare(input: LuaValue, stack: ItemStack, assets: ServerAssets?, slot: Int? = null): LuaPostEffects.MaskEffect? {
+        return prepareMask(input, assets) { condition ->
+            val item = LuaItemStack(stack.copy())
+            if (slot == null) condition.call(item) else condition.call(item, LuaValue.valueOf(slot))
+        }
+    }
+
+    fun text(input: LuaValue, text: String, assets: ServerAssets?) =
+        prepareMask(input, assets) { it.call(LuaValue.valueOf(text)) }
+
+    private fun prepareMask(input: LuaValue, assets: ServerAssets?,
+                                   select: (LuaValue) -> LuaValue): LuaPostEffects.MaskEffect? {
         if (input.isnil()) return null
         fun field(name: String) = if (input.istable()) input.rawget(name) else LuaValue.NIL
         val condition = field("condition")
-        if (!condition.isnil()) {
-            val item = LuaItemStack(stack.copy())
-            val selected = if (slot == null) condition.checkfunction().call(item)
-                else condition.checkfunction().call(item, LuaValue.valueOf(slot))
-            if (!selected.toboolean()) return null
-        }
+        if (!condition.isnil() && !select(condition.checkfunction()).toboolean()) return null
         val source = field("source").takeUnless { it.isnil() } ?: input
         fun size(name: String, default: Double) = field(name).optdouble(default).toFloat().also {
             require(it.isFinite() && it >= 0) { "Expected a non-negative finite $name" }
         }
-        return LuaPostEffects.itemEffect(assets?.shaderSource(source) ?: source,
+        return LuaPostEffects.maskEffect(assets?.shaderSource(source) ?: source,
             shaderImages(field("textures"), assets),
             shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w")),
             shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a")),

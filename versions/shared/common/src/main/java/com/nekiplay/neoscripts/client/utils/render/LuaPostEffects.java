@@ -1,6 +1,11 @@
 package com.nekiplay.neoscripts.client.utils.render;
 
 import net.minecraft.client.gui.render.GuiItemAtlas;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.font.TextRenderable;
+import net.minecraft.util.LightCoordsUtil;
+import com.nekiplay.neoscripts.client.utils.render.primitive.TextPrimitiveRenderer;
 import net.minecraft.client.renderer.state.gui.GuiItemRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -351,16 +356,17 @@ public final class LuaPostEffects {
         }
     }
 
-    public static final class ItemEffect {
+    public static final class MaskEffect {
         private final UiEffect effect;
         private final List<HandLayer> layers = new ArrayList<>();
         private final List<SpecialHandMesh> meshes = new ArrayList<>();
         private GuiItemAtlas.SlotView atlas;
-        private float x, y, scale, scaleY;
+        private float x, y, width, height;
         private boolean hotbar;
         private Matrix4f view;
+        private TextMask text;
 
-        private ItemEffect(UiEffect effect) {
+        private MaskEffect(UiEffect effect) {
             this.effect = effect;
         }
 
@@ -371,9 +377,9 @@ public final class LuaPostEffects {
         }
     }
 
-    private static final List<ItemEffect> guiItems = new ArrayList<>();
-    private static final List<ItemEffect> worldItems = new ArrayList<>();
-    private static ItemEffect capturing;
+    private static final List<MaskEffect> guiItems = new ArrayList<>();
+    private static final List<MaskEffect> worldItems = new ArrayList<>();
+    private static MaskEffect capturing;
     private static TextureTarget itemMask;
     private static final String ATLAS_FRAGMENT = """
             #version 330
@@ -387,20 +393,98 @@ public final class LuaPostEffects {
             }
             """;
 
-    public static ItemEffect itemEffect(LuaValue source, Map<String, String> images, float[] params,
+    public static MaskEffect maskEffect(LuaValue source, Map<String, String> images, float[] params,
                                         float[] color, float radius, float margin, boolean under) throws IOException {
         var pass = compile("2d_effect", source, images);
-        return new ItemEffect(new UiEffect(pass.program, pass.images, new float[4], radius, margin, params, color, under));
+        return new MaskEffect(new UiEffect(pass.program, pass.images, new float[4], radius, margin, params, color, under));
     }
 
-    public static void guiItem(ItemEffect item, float x, float y, float scale) {
+    private record TextMask(Font.PreparedText glyphs, Matrix4f pose, boolean gui, boolean throughWalls) {}
+
+    public static void guiText(MaskEffect effect, Font font, String text, org.joml.Matrix3x2fc gui,
+                               int x, int y, float scale, int color, boolean shadow) {
+        var pose = new Matrix4f().m00(gui.m00()).m01(gui.m01()).m10(gui.m10()).m11(gui.m11())
+                .m30(gui.m20()).m31(gui.m21()).translate(x, y, 0).scale(scale, scale, 1);
+        effect.text = new TextMask(font.prepareText(text, 0, 0, color, shadow, 0), pose, true, true);
+        float w = (font.width(text) + (shadow ? 1 : 0)) * pose.m00();
+        float h = (font.lineHeight + (shadow ? 1 : 0)) * pose.m11();
+        effect.x = Math.min(pose.m30(), pose.m30() + w);
+        effect.y = Math.min(pose.m31(), pose.m31() + h);
+        effect.width = Math.abs(w);
+        effect.height = Math.abs(h);
+        guiItems.add(effect);
+    }
+
+    public static void worldText(MaskEffect effect, Font.PreparedText glyphs, Matrix4f pose,
+                                 org.joml.Matrix4fc view, boolean throughWalls) {
+        effect.text = new TextMask(glyphs, pose, false, throughWalls);
+        effect.view = new Matrix4f(view);
+        worldItems.add(effect);
+    }
+
+    // Batch consecutive glyphs that share a font atlas and pipeline, preserving
+    // shadow, formatting and decoration order across atlas changes.
+    private static void drawTextMask(TextMask text) {
+        try (var bytes = new ByteBufferBuilder(4096)) {
+            class GlyphBatch implements Font.GlyphVisitor {
+                private RenderPipeline pipeline;
+                private GpuTextureView atlas;
+                private BufferBuilder buffer;
+
+                public void acceptGlyph(TextRenderable.Styled glyph) { append(glyph); }
+                public void acceptEffect(TextRenderable glyph) { append(glyph); }
+
+                private void append(TextRenderable glyph) {
+                    RenderPipeline next;
+                    if (text.gui) {
+                        // #if MC_26_4
+                        //| next = glyph.guiPipeline().pipeline();
+                        // #else
+                        next = glyph.guiPipeline();
+                        // #endif
+                    } else {
+                        next = TextPrimitiveRenderer.getPipeline(text.throughWalls,
+                                glyph.guiPipeline() == RenderPipelines.GUI_TEXT_GRAYSCALE);
+                    }
+                    if (next != pipeline || atlas != glyph.textureView()) {
+                        flush();
+                        pipeline = next;
+                        atlas = glyph.textureView();
+                        buffer = new BufferBuilder(bytes, PrimitiveTopology.QUADS, pipeline.getVertexFormatBinding(0));
+                    }
+                    glyph.render(text.pose, buffer, LightCoordsUtil.FULL_BRIGHT, text.gui);
+                }
+
+                void flush() {
+                    if (buffer == null) return;
+                    try (var mesh = buffer.build()) {
+                        if (mesh == null) return;
+                        var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+                        var textures = text.gui ? TextureSetup.singleTexture(atlas, sampler)
+                                : TextureSetup.singleTextureWithLightmap(atlas, sampler);
+                        try (var vertices = RenderSystem.getDevice().createBuffer(() -> "Lua text mask",
+                                GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer())) {
+                            var view = text.gui ? new Matrix4f().translation(0, 0, -6000)
+                                    : RenderSystem.getModelViewMatrixCopy();
+                            drawMaskBuffer(vertices, mesh.drawState().indexCount(), textures, pipeline, view);
+                        }
+                    }
+                }
+            }
+            var batch = new GlyphBatch();
+            text.glyphs.visit(batch);
+            batch.flush();
+        }
+    }
+
+    public static void guiItem(MaskEffect item, float x, float y, float scale) {
         item.x = x;
         item.y = y;
-        item.scale = item.scaleY = scale;
+        item.width = item.height = 16f * scale;
         guiItems.add(item);
     }
 
-    public static void hotbarItem(ItemEffect item, int x, int y) {
+    public static void hotbarItem(MaskEffect item, int x, int y) {
         item.hotbar = true;
         guiItem(item, x, y, 1);
     }
@@ -411,18 +495,19 @@ public final class LuaPostEffects {
         float x = pose.m00() * state.x() + pose.m10() * state.y() + pose.m20();
         float y = pose.m01() * state.x() + pose.m11() * state.y() + pose.m21();
         for (var item : guiItems) {
+            if (item.text != null) continue;
             if (item.hotbar) {
                 if (item.atlas == null && state.x() == item.x && state.y() == item.y) {
                     item.atlas = slot;
                     item.x = x;
                     item.y = y;
-                    item.scale = pose.m00();
-                    item.scaleY = pose.m11();
+                    item.width = 16f * pose.m00();
+                    item.height = 16f * pose.m11();
                 }
                 continue;
             }
             if (Math.abs(item.x - x) < .01f && Math.abs(item.y - y) < .01f &&
-                    Math.abs(item.scale - pose.m00()) < .001f) item.atlas = slot;
+                    Math.abs(item.width - 16f * pose.m00()) < .016f) item.atlas = slot;
         }
     }
 
@@ -452,29 +537,40 @@ public final class LuaPostEffects {
                 }
             }
             Program atlasProgram = null;
+            boolean snapshot = false;
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             for (var item : guiItems) {
                 var slot = item.atlas;
                 var e = item.effect;
-                if (slot == null || e.under != under) continue;
+                if ((slot == null && item.text == null) || e.under != under) continue;
+                if (!snapshot) {
+                    snapshotItems(main, encoder);
+                    snapshot = true;
+                }
+                float unit = (sx + sy) * .5f;
+                float[] rect = {item.x * sx, main.height - (item.y + item.height) * sy,
+                        item.width * sx, item.height * sy};
+                var effect = new UiEffect(e.program, e.images, rect, e.radius * unit,
+                        e.margin * unit, e.params, e.color, under);
+                if (item.text != null) {
+                    clearSilhouette();
+                    drawTextMask(item.text);
+                    renderEffect(encoder, effect, silhouetteMask, main, scratch, occluders);
+                    continue;
+                }
                 if (atlasProgram == null) {
                     atlasProgram = compile("2d", LuaValue.valueOf(ATLAS_FRAGMENT), Map.of()).program;
                     itemMask = ensureColorTarget(itemMask, "Lua item icon", main.width, main.height);
-                    snapshotItems(main, encoder);
                 }
-                float w = 16f * item.scale, h = 16f * item.scaleY;
-                float[] rect = {item.x * sx, main.height - (item.y + h) * sy, w * sx, h * sy};
                 int[] clip = clipRect(rect, 0, main);
                 if (clip == null) continue;
                 float[] uv = {slot.u0(), slot.v1(), slot.u1(), slot.v0()};
                 renderInto(encoder, atlasProgram, itemMask, itemMask, scratch, Map.of(),
                         uniformData(rect, 0, uv, e.color), true, clip, slot.textureView());
-                float unit = (sx + sy) * .5f;
-                renderEffect(encoder, new UiEffect(e.program, e.images, rect, e.radius * unit,
-                        e.margin * unit, e.params, e.color, under), itemMask, main, scratch, occluders);
+                renderEffect(encoder, effect, itemMask, main, scratch, occluders);
             }
         } catch (IOException | RuntimeException e) {
-            com.mojang.logging.LogUtils.getLogger().error("GUI item shader failed", e);
+            com.mojang.logging.LogUtils.getLogger().error("GUI mask shader failed", e);
         }
     }
 
@@ -484,7 +580,7 @@ public final class LuaPostEffects {
                 0, 0, 0, 0, 0, main.width, main.height);
     }
 
-    public static void submitWorldItem(ItemEffect item, ItemStackRenderState model, PoseStack pose,
+    public static void submitWorldItem(MaskEffect item, ItemStackRenderState model, PoseStack pose,
                                        SubmitNodeCollector queue, org.joml.Matrix4fc view) {
         var previous = capturing;
         capturing = item;
@@ -505,7 +601,7 @@ public final class LuaPostEffects {
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             snapshotItems(main, encoder);
             for (var item : worldItems) {
-                if (item.layers.isEmpty() && item.meshes.isEmpty()) continue;
+                if (item.text == null && item.layers.isEmpty() && item.meshes.isEmpty()) continue;
                 clearSilhouette();
                 // The level pass has popped the camera rotation. The pose already
                 // contains the camera-relative translation, so restore rotation only.
@@ -513,6 +609,10 @@ public final class LuaPostEffects {
                 modelView.pushMatrix();
                 try {
                     modelView.set(item.view);
+                    if (item.text != null) {
+                        if (!item.text.throughWalls) silhouetteMask.copyDepthFrom(main);
+                        drawTextMask(item.text);
+                    }
                     item.layers.forEach(LuaPostEffects::drawLayer);
                     for (var mesh : item.meshes) {
                         drawMaskBuffer(mesh.vertices(), mesh.indexCount(),
@@ -527,14 +627,14 @@ public final class LuaPostEffects {
                         uniformData(rect, e.radius, e.params, e.color), false);
             }
         } catch (RuntimeException e) {
-            com.mojang.logging.LogUtils.getLogger().error("World item shader failed", e);
+            com.mojang.logging.LogUtils.getLogger().error("World mask shader failed", e);
         } finally {
             clearWorldItems();
         }
     }
 
     private static void clearWorldItems() {
-        worldItems.forEach(ItemEffect::release);
+        worldItems.forEach(MaskEffect::release);
         worldItems.clear();
     }
 
@@ -762,9 +862,19 @@ public final class LuaPostEffects {
 
     private static void drawMaskBuffer(GpuBuffer vertices, int count, Identifier textureId, RenderPipeline pipeline) {
         var texture = Minecraft.getInstance().getTextureManager().getTexture(textureId);
+        // #if MC_26_4
+        //| var setup = TextureSetup.singleTexture(texture.textureView(), texture.sampler());
+        // #else
+        var setup = TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler());
+        // #endif
+        drawMaskBuffer(vertices, count, setup, pipeline, RenderSystem.getModelViewMatrixCopy());
+    }
+
+    private static void drawMaskBuffer(GpuBuffer vertices, int count, TextureSetup setup,
+                                       RenderPipeline pipeline, Matrix4f view) {
         var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
         var indexBuffer = indices.getBuffer(count);
-        var transforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
+        var transforms = RenderSystem.getDynamicUniforms().writeTransform(view);
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                      // #if MC_26_4
                      //| () -> "Lua silhouette", net.minecraft.client.renderer.RenderPassLayouts.COLOR_DEPTH, silhouetteMask.getColorTextureView(), Optional.empty(),
@@ -782,11 +892,11 @@ public final class LuaPostEffects {
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", transforms);
             // #if MC_26_2
-            pass.bindTexture("Sampler0", texture.getTextureView(), texture.getSampler());
-            // #elif MC_26_4
-            //| pass.setUniform("Sampler0", texture.textureView(), texture.sampler());
+            pass.bindTexture("Sampler0", setup.texure0(), setup.sampler0());
+            if (setup.texure2() != null) pass.bindTexture("Sampler2", setup.texure2(), setup.sampler2());
             // #else
-            //| pass.setUniform("Sampler0", texture.getTextureView(), texture.getSampler());
+            //| pass.setUniform("Sampler0", setup.texure0(), setup.sampler0());
+            //| if (setup.texure2() != null) pass.setUniform("Sampler2", setup.texure2(), setup.sampler2());
             // #endif
             pass.setVertexBuffer(0, vertices.slice());
             pass.setIndexBuffer(indexBuffer, indices.type());

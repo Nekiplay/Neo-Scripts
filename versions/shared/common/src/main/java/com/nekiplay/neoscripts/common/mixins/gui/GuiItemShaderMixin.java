@@ -16,8 +16,9 @@ abstract class GuiItemShaderMixin {
         LuaPostEffects.matchGuiItem(item, slot);
     }
 
-    @Inject(method = "render", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/gui/render/GuiRenderer;prepare()V", shift = At.Shift.AFTER))
+    // Wait for the orthographic GUI projection before rendering glyph masks.
+    @Inject(method = "draw", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/client/renderer/GameRenderer;mainRenderTarget()Lcom/mojang/blaze3d/pipeline/RenderTarget;"))
     private void neo$underItems(CallbackInfo ci) {
         LuaPostEffects.drawGuiItems(true);
     }
