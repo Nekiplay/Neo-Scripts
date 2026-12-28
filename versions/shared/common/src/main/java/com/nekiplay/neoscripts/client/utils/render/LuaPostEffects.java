@@ -436,8 +436,12 @@ public final class LuaPostEffects {
         if (guiItems.isEmpty()) return;
         var mc = Minecraft.getInstance();
         var main = mc.gameRenderer.mainRenderTarget();
-        float sx = (float) main.width / mc.getWindow().getGuiScaledWidth();
-        float sy = (float) main.height / mc.getWindow().getGuiScaledHeight();
+        // Match GuiRenderer's orthographic projection. Rounded GUI dimensions
+        // shift the mask when the window size isn't divisible by the GUI scale.
+        var window = mc.gameRenderer.gameRenderState().windowRenderState;
+        if (window.width <= 0 || window.height <= 0 || window.guiScale <= 0) return;
+        float sx = (float) main.width * window.guiScale / window.width;
+        float sy = (float) main.height * window.guiScale / window.height;
         try {
             List<int[]> occluders = new ArrayList<>();
             if (!under) {
