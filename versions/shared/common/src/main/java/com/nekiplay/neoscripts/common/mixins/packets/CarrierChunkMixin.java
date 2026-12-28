@@ -52,10 +52,28 @@ public abstract class CarrierChunkMixin {
         }
     }
 
+    // #if MC_26_2
     @Redirect(method = "write", at = @At(value = "FIELD", target = "Lnet/minecraft/network/protocol/game/ClientboundLevelChunkPacketData;buffer:[B"))
     private byte[] neoScripts$buffer(ClientboundLevelChunkPacketData data) {
         return neoScripts$vanilla != null && CarrierView.VANILLA.isBound() ? neoScripts$vanilla : buffer;
     }
 
     @org.spongepowered.asm.mixin.Shadow @org.spongepowered.asm.mixin.Final private byte[] buffer;
+    // #else
+    //| // 26.3+ encodes heightmaps, section bytes and block entities via a composite codec.
+    //| // Wrap only the section getter so the codec writes the matching length and bytes.
+    //| @org.spongepowered.asm.mixin.injection.ModifyArg(method = "<clinit>", index = 3,
+    //|     at = @At(value = "INVOKE", target = "Lnet/minecraft/network/codec/StreamCodec;composite("
+    //|         + "Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;"
+    //|         + "Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;"
+    //|         + "Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;"
+    //|         + "Lcom/mojang/datafixers/util/Function3;)Lnet/minecraft/network/codec/StreamCodec;"))
+    //| private static java.util.function.Function<ClientboundLevelChunkPacketData, byte[]> neoScripts$sectionGetter(
+    //|         java.util.function.Function<ClientboundLevelChunkPacketData, byte[]> original) {
+    //|     return data -> {
+    //|         byte[] vanilla = ((CarrierChunkMixin) (Object) data).neoScripts$vanilla;
+    //|         return vanilla != null && CarrierView.VANILLA.isBound() ? vanilla : original.apply(data);
+    //|     };
+    //| }
+    // #endif
 }
