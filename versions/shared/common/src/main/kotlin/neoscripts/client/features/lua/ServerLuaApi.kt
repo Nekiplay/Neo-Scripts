@@ -126,11 +126,11 @@ internal class ServerLuaApi(private val owner: LuaClientScript) {
             val result = expose(target.get(key))
             if (!result.isfunction()) return result
             return when {
-                name in setOf("renderShader", "renderInventoryShader", "renderItemStack", "renderText") -> object : VarArgFunction() {
+                name in setOf("renderShader", "renderInventoryShader", "renderItemStack", "renderText", "renderModel") -> object : VarArgFunction() {
                     override fun invoke(args: Varargs): Varargs {
                         val sourceIndex = when (name) {
                             "renderInventoryShader" -> if (args.arg1() === this@GameObject) 1 else 0
-                            "renderItemStack", "renderText" -> args.narg() - 1
+                            "renderItemStack", "renderText", "renderModel" -> args.narg() - 1
                             else -> if (args.arg1() === this@GameObject) 2 else 1
                         }
                         val inputs = Array(args.narg()) { callback(args.arg(it + 1)) }

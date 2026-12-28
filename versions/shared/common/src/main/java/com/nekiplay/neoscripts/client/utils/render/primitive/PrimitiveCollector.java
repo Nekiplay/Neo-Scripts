@@ -1,6 +1,7 @@
 package com.nekiplay.neoscripts.client.utils.render.primitive;
 
 import net.minecraft.client.gui.Font;
+import com.nekiplay.neoscripts.client.features.lua.objects.render.ModelDraw;
 import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -58,6 +59,8 @@ public interface PrimitiveCollector {
      * @param texture       reference to texture to render
      * @param shaderColor   colour to apply to the texture (use white if none)
      */
+    void submitModel(ModelDraw model);
+
     void submitTexturedQuad(Vec3 pos, float width, float height, float textureWidth, float textureHeight, Vec3 renderOffset, Identifier texture, float[] shaderColour, float alpha, boolean throughWalls, org.joml.Quaternionf rotation);
 
     void submitBlockHologram(BlockPos pos, BlockState state, float alpha);

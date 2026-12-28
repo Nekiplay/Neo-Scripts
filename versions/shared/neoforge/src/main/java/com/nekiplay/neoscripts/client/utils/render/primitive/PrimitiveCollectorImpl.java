@@ -16,6 +16,7 @@ import com.mojang.blaze3d.vulkan.VulkanDevice;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import com.nekiplay.neoscripts.client.features.lua.objects.render.ModelDraw;
 import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.state.BeaconRenderState;
@@ -50,6 +51,8 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
     private @Nullable List<LinesRenderState> linesStates = null;
     private @Nullable List<CursorLineRenderState> cursorLineStates = null;
     private @Nullable List<QuadRenderState> quadStates = null;
+    private @Nullable List<ModelDraw> models;
+
     private @Nullable List<TexturedQuadRenderState> texturedQuadStates = null;
     private @Nullable List<BlockHologramRenderState> blockHologramStates = null;
     private @Nullable List<TextRenderState> textStates = null;
@@ -224,6 +227,13 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
     }
 
     @Override
+    public void submitModel(ModelDraw model) {
+        ensureNotFrozen();
+        if (models == null) models = new ArrayList<>();
+        models.add(tagged(model));
+    }
+
+    @Override
     public void submitTexturedQuad(Vec3 pos, float width, float height, float textureWidth, float textureHeight, Vec3 renderOffset, Identifier texture, float[] shaderColour, float alpha, boolean throughWalls, org.joml.Quaternionf rotation) {
         ensureNotFrozen();
 
@@ -394,6 +404,12 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         if (this.quadStates != null) {
             for (QuadRenderState state : this.quadStates) {
                 com.nekiplay.neoscripts.client.utils.render.Renderer.submit(QuadRenderer.INSTANCE, state, cameraState, effects.get(state));
+            }
+        }
+
+        if (models != null) {
+            for (ModelDraw model : models) {
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(ModelDraw.Companion, model, cameraState, effects.get(model));
             }
         }
 

@@ -368,18 +368,16 @@ public final class LuaPostEffects {
         private TextMask text;
         private List<Renderer.Draw> draws;
         private List<GuiVertex> vertices;
-        private Identifier texture;
 
         public void quad(org.joml.Matrix3x2fc pose, int x, int y, int right, int bottom, int color,
                          Identifier image, float u, float v, float u1, float v1) {
-            texture = image;
-            vertex(pose, x, y, color, u, v);
-            vertex(pose, x, bottom, color, u, v1);
-            vertex(pose, right, bottom, color, u1, v1);
-            vertex(pose, right, y, color, u1, v);
+            vertex(pose, x, y, color, image, u, v);
+            vertex(pose, x, bottom, color, image, u, v1);
+            vertex(pose, right, bottom, color, image, u1, v1);
+            vertex(pose, right, y, color, image, u1, v);
         }
 
-        private void vertex(org.joml.Matrix3x2fc pose, int px, int py, int color, float u, float v) {
+        private void vertex(org.joml.Matrix3x2fc pose, int px, int py, int color, Identifier image, float u, float v) {
             float vx = pose.m00() * px + pose.m10() * py + pose.m20();
             float vy = pose.m01() * px + pose.m11() * py + pose.m21();
             if (vertices == null) {
@@ -392,7 +390,7 @@ public final class LuaPostEffects {
             y = Math.min(y, vy);
             width = right - x;
             height = bottom - y;
-            vertices.add(new GuiVertex(vx, vy, color, u, v));
+            vertices.add(new GuiVertex(vx, vy, color, u, v, image));
         }
         private Program prepass;
 
@@ -420,7 +418,7 @@ public final class LuaPostEffects {
         return effect;
     }
 
-    private record GuiVertex(float x, float y, int color, float u, float v) {}
+    private record GuiVertex(float x, float y, int color, float u, float v, Identifier texture) {}
 
     public static void guiShape(MaskEffect effect) {
         if (effect.vertices != null) guiItems.add(effect);
@@ -456,6 +454,22 @@ public final class LuaPostEffects {
     }
 
     private static void drawGuiShape(MaskEffect item) {
+        if (item.atlas != null) {
+            drawGuiBatch(item, List.of(), null);
+            return;
+        }
+        // Keep face order and use a single shader mask across texture changes.
+        for (int first = 0; first < item.vertices.size();) {
+            var texture = item.vertices.get(first).texture;
+            int end = first + 4;
+            while (end < item.vertices.size() && java.util.Objects.equals(texture, item.vertices.get(end).texture))
+                end += 4;
+            drawGuiBatch(item, item.vertices.subList(first, end), texture);
+            first = end;
+        }
+    }
+
+    private static void drawGuiBatch(MaskEffect item, List<GuiVertex> batch, Identifier texture) {
         var pipeline = maskPipeline(SkyblockerRenderPipelines.TEXTURE);
         try (var bytes = new ByteBufferBuilder(4096)) {
             var out = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
@@ -467,7 +481,7 @@ public final class LuaPostEffects {
                 out.addVertex(r, b, 0).setUv(slot.u1(), slot.v1()).setColor(-1);
                 out.addVertex(r, y, 0).setUv(slot.u1(), slot.v0()).setColor(-1);
             } else {
-                for (var vertex : item.vertices)
+                for (var vertex : batch)
                     out.addVertex(vertex.x, vertex.y, 0).setUv(vertex.u, vertex.v).setColor(vertex.color);
             }
             try (var mesh = out.build()) {
@@ -481,7 +495,7 @@ public final class LuaPostEffects {
                                 TextureSetup.singleTexture(slot.textureView(), sampler), pipeline, view);
                     } else {
                         drawMaskBuffer(vertices, mesh.drawState().indexCount(),
-                                item.texture == null ? whiteTexture() : item.texture, pipeline, view);
+                                texture == null ? whiteTexture() : texture, pipeline, view);
                     }
                 }
             }

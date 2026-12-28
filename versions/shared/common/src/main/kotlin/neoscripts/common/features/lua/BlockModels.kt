@@ -72,9 +72,18 @@ internal object BlockModels {
 
     private fun resolve(choice: JsonObject, file: (Identifier) -> String?): LuaTable? {
         val id = Identifier.parse(choice.get("model").asString)
+        val merged = resolveJson(id, file) ?: return null
+        for (key in listOf("x", "y", "z", "weight"))
+            merged.addProperty(key, choice.get(key)?.asInt ?: if (key == "weight") 1 else 0)
+        merged.addProperty("uvlock", choice.get("uvlock")?.asBoolean ?: false)
+        return ScriptStorage.decode(merged).checktable()
+    }
+
+    fun resolveJson(id: Identifier, file: (Identifier) -> String?, overrides: Map<String, String> = emptyMap()): JsonObject? {
         val seen = mutableSetOf<Identifier>()
         val merged = JsonObject()
         val textures = JsonObject()
+        overrides.forEach { (key, value) -> textures.addProperty(key, value) }
         var current = id
         var raw: String? = null
         while (seen.size < 32 && seen.add(current)) {
@@ -101,10 +110,6 @@ internal object BlockModels {
         merged.add("textures", textures)
         merged.addProperty("id", id.toString())
         merged.addProperty("json", raw)
-        for (key in listOf("x", "y", "z", "weight"))
-            merged.addProperty(key, choice.get(key)?.asInt ?: if (key == "weight") 1 else 0)
-        merged.addProperty("uvlock", choice.get("uvlock")?.asBoolean ?: false)
-        return ScriptStorage.decode(merged).checktable()
+        return merged
     }
 }
-

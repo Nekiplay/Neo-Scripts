@@ -1,0 +1,117 @@
+{
+  "textures": {
+    "armor": "minecraft:entity/equipment/humanoid/diamond",
+    "leggings": "minecraft:entity/equipment/humanoid_leggings/diamond"
+  },
+  "elements": [
+    {
+      "name": "helmet",
+      "from": [5.815, 11.68, 5.815],
+      "to": [10.185, 15.59, 10.185],
+      "faces": {
+        "up": {"uv": [2.0, 0.0, 4.0, 4.0], "texture": "#armor"},
+        "west": {"uv": [0.0, 4.0, 2.0, 8.0], "texture": "#armor"},
+        "south": {"uv": [2.0, 4.0, 4.0, 8.0], "texture": "#armor"},
+        "east": {"uv": [4.0, 4.0, 6.0, 8.0], "texture": "#armor"},
+        "north": {"uv": [6.0, 4.0, 8.0, 8.0], "texture": "#armor"}
+      }
+    },
+    {
+      "name": "chestplate",
+      "from": [5.815, 6.16, 6.712],
+      "to": [10.185, 11.68, 9.288],
+      "faces": {
+        "down": {"uv": [7.0, 10.0, 9.0, 8.0], "texture": "#armor"},
+        "west": {"uv": [4.0, 10.0, 5.0, 16.0], "texture": "#armor"},
+        "south": {"uv": [5.0, 10.0, 7.0, 16.0], "texture": "#armor"},
+        "east": {"uv": [7.0, 10.0, 8.0, 16.0], "texture": "#armor"},
+        "north": {"uv": [8.0, 10.0, 10.0, 16.0], "texture": "#armor"}
+      }
+    },
+    {
+      "name": "waist",
+      "from": [5.999, 6.068, 6.919],
+      "to": [10.001, 8.46, 9.081],
+      "faces": {
+        "west": {"uv": [4.0, 13.5, 5.0, 16.0], "texture": "#leggings"},
+        "south": {"uv": [5.0, 13.5, 7.0, 16.0], "texture": "#leggings"},
+        "east": {"uv": [7.0, 13.5, 8.0, 16.0], "texture": "#leggings"},
+        "north": {"uv": [8.0, 13.5, 10.0, 16.0], "texture": "#leggings"}
+      }
+    },
+    {
+      "name": "right_pauldron",
+      "from": [3.4, 8.46, 6.735],
+      "to": [5.884, 12.14, 9.265],
+      "faces": {
+        "up": {"uv": [11.0, 8.0, 12.0, 10.0], "texture": "#armor"},
+        "down": {"uv": [12.0, 10.0, 13.0, 8.0], "texture": "#armor"},
+        "west": {"uv": [10.0, 10.0, 11.0, 13.5], "texture": "#armor"},
+        "south": {"uv": [11.0, 10.0, 12.0, 13.5], "texture": "#armor"},
+        "east": {"uv": [12.0, 10.0, 13.0, 13.5], "texture": "#armor"},
+        "north": {"uv": [13.0, 10.0, 14.0, 13.5], "texture": "#armor"}
+      }
+    },
+    {
+      "name": "right_legging",
+      "from": [5.861, 2.48, 6.942],
+      "to": [7.977, 6.16, 9.058],
+      "faces": {
+        "up": {"uv": [1.0, 8.0, 2.0, 10.0], "texture": "#leggings"},
+        "west": {"uv": [0.0, 10.0, 1.0, 14.0], "texture": "#leggings"},
+        "south": {"uv": [1.0, 10.0, 2.0, 14.0], "texture": "#leggings"},
+        "east": {"uv": [2.0, 10.0, 3.0, 14.0], "texture": "#leggings"},
+        "north": {"uv": [3.0, 10.0, 4.0, 14.0], "texture": "#leggings"}
+      }
+    },
+    {
+      "name": "right_boot",
+      "from": [5.539, 0.41, 6.758],
+      "to": [7.977, 3.446, 9.334],
+      "faces": {
+        "down": {"uv": [2.0, 10.0, 3.0, 8.0], "texture": "#armor"},
+        "west": {"uv": [0.0, 13.0, 1.0, 16.0], "texture": "#armor"},
+        "south": {"uv": [1.0, 13.0, 2.0, 16.0], "texture": "#armor"},
+        "east": {"uv": [2.0, 13.0, 3.0, 16.0], "texture": "#armor"},
+        "north": {"uv": [3.0, 13.0, 4.0, 16.0], "texture": "#armor"}
+      }
+    },
+    {
+      "name": "left_pauldron",
+      "from": [10.116, 8.46, 6.735],
+      "to": [12.6, 12.14, 9.265],
+      "faces": {
+        "up": {"uv": [12.0, 8.0, 11.0, 10.0], "texture": "#armor"},
+        "down": {"uv": [13.0, 10.0, 12.0, 8.0], "texture": "#armor"},
+        "east": {"uv": [11.0, 10.0, 10.0, 13.5], "texture": "#armor"},
+        "south": {"uv": [12.0, 10.0, 11.0, 13.5], "texture": "#armor"},
+        "west": {"uv": [13.0, 10.0, 12.0, 13.5], "texture": "#armor"},
+        "north": {"uv": [14.0, 10.0, 13.0, 13.5], "texture": "#armor"}
+      }
+    },
+    {
+      "name": "left_legging",
+      "from": [8.023, 2.48, 6.942],
+      "to": [10.139, 6.16, 9.058],
+      "faces": {
+        "up": {"uv": [2.0, 8.0, 1.0, 10.0], "texture": "#leggings"},
+        "east": {"uv": [1.0, 10.0, 0.0, 14.0], "texture": "#leggings"},
+        "south": {"uv": [2.0, 10.0, 1.0, 14.0], "texture": "#leggings"},
+        "west": {"uv": [3.0, 10.0, 2.0, 14.0], "texture": "#leggings"},
+        "north": {"uv": [4.0, 10.0, 3.0, 14.0], "texture": "#leggings"}
+      }
+    },
+    {
+      "name": "left_boot",
+      "from": [8.023, 0.41, 6.758],
+      "to": [10.461, 3.446, 9.334],
+      "faces": {
+        "down": {"uv": [3.0, 10.0, 2.0, 8.0], "texture": "#armor"},
+        "east": {"uv": [1.0, 13.0, 0.0, 16.0], "texture": "#armor"},
+        "south": {"uv": [2.0, 13.0, 1.0, 16.0], "texture": "#armor"},
+        "west": {"uv": [3.0, 13.0, 2.0, 16.0], "texture": "#armor"},
+        "north": {"uv": [4.0, 13.0, 3.0, 16.0], "texture": "#armor"}
+      }
+    }
+  ]
+}
