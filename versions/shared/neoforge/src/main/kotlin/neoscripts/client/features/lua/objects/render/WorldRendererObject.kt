@@ -298,6 +298,15 @@ void main() {
             LuaValue.valueOf("renderText") to RenderTextFunction(),
             LuaValue.valueOf("renderLinesFromPoints") to RenderLinesFromPointsFunction(),
             LuaValue.valueOf("renderLineFromCursor") to RenderLineFromCursorFunction(),
+            LuaValue.valueOf("renderModel") to object : VarArgFunction() {
+                override fun invoke(args: Varargs): Varargs {
+                    val collector = context ?: return NIL
+                    val (pos, i) = parseVec3(args) ?: return NIL
+                    return renderModel(args, i, 1.0, requestAssets == null, ::loadTexture) { faces, scale, rotation ->
+                        collector.submitModel(ModelDraw(faces, pos, scale, rotation, args.optboolean(i + 6, false)))
+                    }
+                }
+            },
             LuaValue.valueOf("renderImage") to RenderImageFunction(),
             LuaValue.valueOf("renderQuad") to SubmitQuadFunction(),
             LuaValue.valueOf("renderHologramBlock") to RenderHologramBlockFunction()

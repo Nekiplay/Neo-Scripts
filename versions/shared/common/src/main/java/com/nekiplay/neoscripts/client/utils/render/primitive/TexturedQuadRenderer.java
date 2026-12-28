@@ -18,12 +18,7 @@ public final class TexturedQuadRenderer implements PrimitiveRenderer<TexturedQua
 
     @Override
     public void submitPrimitives(TexturedQuadRenderState state, CameraRenderState cameraState) {
-        // #if MC_26_4
-        //| TextureSetup textureSetup = TextureSetup.singleTexture(Minecraft.getInstance().getTextureManager().getTexture(state.texture()).textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-        // #else
-        TextureSetup textureSetup = TextureSetup.singleTexture(Minecraft.getInstance().getTextureManager().getTexture(state.texture()).getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-        // #endif
-        VertexConsumer buffer = Renderer.getBuffer(state.throughWalls() ? SkyblockerRenderPipelines.TEXTURE_THROUGH_WALLS : SkyblockerRenderPipelines.TEXTURE, textureSetup);
+        VertexConsumer buffer = buffer(state.texture(), state.throughWalls());
         Matrix4f positionMatrix = new Matrix4f()
                 .translate((float) (state.pos().x() - cameraState.pos.x()), (float) (state.pos().y() - cameraState.pos.y()), (float) (state.pos().z() - cameraState.pos.z()))
                 .rotate(state.rotation() != null ? state.rotation() : cameraState.orientation);
@@ -32,5 +27,14 @@ public final class TexturedQuadRenderer implements PrimitiveRenderer<TexturedQua
         buffer.addVertex(positionMatrix, (float) state.renderOffset().x(), (float) state.renderOffset().y() + state.height(), (float) state.renderOffset().z()).setUv(1, 1).setColor(state.shaderColour()[0], state.shaderColour()[1], state.shaderColour()[2], state.alpha());
         buffer.addVertex(positionMatrix, (float) state.renderOffset().x() + state.width(), (float) state.renderOffset().y() + state.height(), (float) state.renderOffset().z()).setUv(1 - state.textureWidth(), 1).setColor(state.shaderColour()[0], state.shaderColour()[1], state.shaderColour()[2], state.alpha());
         buffer.addVertex(positionMatrix, (float) state.renderOffset().x() + state.width(), (float) state.renderOffset().y(), (float) state.renderOffset().z()).setUv(1 - state.textureWidth(), 1 - state.textureHeight()).setColor(state.shaderColour()[0], state.shaderColour()[1], state.shaderColour()[2], state.alpha());
+    }
+
+    public static VertexConsumer buffer(net.minecraft.resources.Identifier texture, boolean throughWalls) {
+        // #if MC_26_4
+        //| TextureSetup textureSetup = TextureSetup.singleTexture(Minecraft.getInstance().getTextureManager().getTexture(texture).textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+        // #else
+        TextureSetup textureSetup = TextureSetup.singleTexture(Minecraft.getInstance().getTextureManager().getTexture(texture).getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+        // #endif
+        return Renderer.getBuffer(throughWalls ? SkyblockerRenderPipelines.TEXTURE_THROUGH_WALLS : SkyblockerRenderPipelines.TEXTURE, textureSetup);
     }
 }

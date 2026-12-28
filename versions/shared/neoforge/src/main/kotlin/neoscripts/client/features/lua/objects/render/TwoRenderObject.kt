@@ -68,6 +68,15 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             LuaValue.valueOf("getTextWidth") to GetTextWidthFunction(),
             LuaValue.valueOf("renderText") to RenderTextFunction(),
             LuaValue.valueOf("renderShader") to Shader2D(script, Shader2D.Mode.HUD),
+            LuaValue.valueOf("renderModel") to object : VarArgFunction() {
+                override fun invoke(args: Varargs): Varargs {
+                    val ctx = context ?: return NIL
+                    return renderModel(args, 3, 32.0, !script.fromServer, ::loadTexture) { faces, size, rotation ->
+                        drawHudModel(ctx, args.checkdouble(1).toFloat(), args.checkdouble(2).toFloat(),
+                            faces, size, rotation, shapeEffect)
+                    }
+                }
+            },
             LuaValue.valueOf("renderImage") to RenderImageFunction(),
             LuaValue.valueOf("renderRect") to RenderRectFunction(),
             LuaValue.valueOf("renderLine") to RenderLineFunction(),

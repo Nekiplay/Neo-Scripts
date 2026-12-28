@@ -125,7 +125,9 @@ internal object MaskShaders {
                 override fun invoke(args: Varargs): Varargs {
                     val n = args.narg()
                     val last = args.arg(n.coerceAtLeast(1))
-                    val hasShader = n > 1 && when {
+                    // A model ID or file path can itself be the final string.
+                    val modelIndex = if (!world) 3 else if (args.arg1().isnumber()) 4 else 2
+                    val hasShader = n > (if (name == "renderModel") modelIndex else 1) && when {
                         last.istable() -> sourceFields.any { !last.rawget(it).isnil() }
                         else -> last.type() == TSTRING && !last.isnumber()
                     }
