@@ -1,3 +1,5 @@
+local player = require("player")
+
 -- Load this client script in a world. Look east (+X) for the floating label.
 -- Both "Neo" labels have cyan outlines. "Plain" demonstrates a skipped shader.
 local outline = {

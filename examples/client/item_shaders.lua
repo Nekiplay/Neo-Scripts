@@ -1,3 +1,5 @@
+local player = require("player")
+
 -- Load this client script and put a diamond in the first hotbar slot.
 -- Check the hotbar and offhand, then look east (+X) and turn the camera.
 -- Open the inventory and hover a nearby item so its tooltip covers a diamond.
