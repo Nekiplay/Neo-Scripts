@@ -108,6 +108,7 @@ tasks {
 
         val map = mutableMapOf<String, String>()
         properties.forEach { map[it] = project.property(it).toString() }
+        if (mc == "26.4") map["minecraft_version"] = ">=26.4 <=26.4.1"
         inputs.property("property_map", map)
 
         inputs.file(project.buildFile)
