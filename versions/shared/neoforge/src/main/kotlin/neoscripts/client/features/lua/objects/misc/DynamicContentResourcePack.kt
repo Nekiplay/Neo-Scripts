@@ -57,8 +57,12 @@ object DynamicContentResourcePack : PackResources {
      * поэтому предметы, зарегистрированные до загрузки ресурсов, подхватятся.
      */
     val repositorySource: RepositorySource = RepositorySource { consumer ->
-        consumer.accept(createPack())
-        consumer.accept(ReliefModels.createPack())
+        // This resource source is shared by the dedicated server PackRepository.
+        // ReliefModels links Minecraft.client.Minecraft and must only be offered in a client JVM.
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().environmentType == net.fabricmc.api.EnvType.CLIENT) {
+            consumer.accept(createPack())
+            consumer.accept(ReliefModels.createPack())
+        }
     }
 
     fun createPack(): Pack {
