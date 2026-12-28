@@ -7,6 +7,7 @@ import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStac
 import com.nekiplay.neoscripts.common.mixins.gui.ContainerBounds
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.entity.HumanoidArm
 import imgui.ImGui
 import net.minecraft.client.Minecraft
 import org.luaj.vm2.LuaValue
@@ -126,10 +127,25 @@ internal object ItemShaders {
 
     class Inventory(private val script: LuaClientScript) : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val screen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*> ?: return TRUE
-            val bounds = screen as? ContainerBounds ?: return TRUE
+            val mc = Minecraft.getInstance()
+            val screen = mc.gui.screen() as? AbstractContainerScreen<*>
             return try {
                 val input = args.checkvalue(1)
+                if (screen == null) {
+                    val player = mc.player ?: return TRUE
+                    val center = mc.window.guiScaledWidth / 2
+                    val y = mc.window.guiScaledHeight - 19
+                    fun hotbar(stack: ItemStack, index: Int, x: Int) {
+                        if (stack.isEmpty) return
+                        val effect = prepare(input, stack, script.serverAssets, index) ?: return
+                        LuaPostEffects.hotbarItem(effect, x, y)
+                    }
+                    // Hud.extractItemHotbar positions before the pickup animation.
+                    for (i in 0..8) hotbar(player.inventory.getItem(i), i, center - 88 + 20 * i)
+                    hotbar(player.offhandItem, 40, center + if (player.mainArm == HumanoidArm.RIGHT) -117 else 101)
+                    return TRUE
+                }
+                val bounds = screen as? ContainerBounds ?: return TRUE
                 for (slot in screen.menu.slots) {
                     if (!slot.isActive || !slot.hasItem()) continue
                     val effect = prepare(input, slot.item, script.serverAssets, slot.index) ?: continue

@@ -700,7 +700,7 @@ void main() {
                 //| if (rotation != null) pose.rotate(rotation)
                 // #endif
                 pose.scale(scale, scale, scale)
-                LuaPostEffects.submitWorldItem(effect, model, pose, queue)
+                LuaPostEffects.submitWorldItem(effect, model, pose, queue, level.cameraRenderState.viewRotationMatrix)
             }
             return TRUE
         }

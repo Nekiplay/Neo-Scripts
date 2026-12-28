@@ -1,10 +1,11 @@
 -- Load this client script and put a diamond in the first hotbar slot.
--- Look east (+X) for a floating diamond, then open the inventory.
+-- Check the hotbar and offhand, then look east (+X) and turn the camera.
+-- Open the inventory and hover a nearby item so its tooltip covers a diamond.
 -- Diamonds get a cyan outline. Swap in another item to see the plain HUD icon.
 
 local outline = {
     condition = function(stack, slot)
-        -- Only inventory calls supply the zero-based menu slot index.
+        -- Slot is 0..8 on the hotbar, 40 for offhand, a menu index in containers, or nil for manual draws.
         return stack.identifier == "minecraft:diamond"
     end,
     color = {0.1, 0.9, 1.0, 1.0},

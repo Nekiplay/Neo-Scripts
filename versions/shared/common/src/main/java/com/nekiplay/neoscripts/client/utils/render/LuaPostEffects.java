@@ -356,7 +356,9 @@ public final class LuaPostEffects {
         private final List<HandLayer> layers = new ArrayList<>();
         private final List<SpecialHandMesh> meshes = new ArrayList<>();
         private GuiItemAtlas.SlotView atlas;
-        private float x, y, scale;
+        private float x, y, scale, scaleY;
+        private boolean hotbar;
+        private Matrix4f view;
 
         private ItemEffect(UiEffect effect) {
             this.effect = effect;
@@ -394,8 +396,13 @@ public final class LuaPostEffects {
     public static void guiItem(ItemEffect item, float x, float y, float scale) {
         item.x = x;
         item.y = y;
-        item.scale = scale;
+        item.scale = item.scaleY = scale;
         guiItems.add(item);
+    }
+
+    public static void hotbarItem(ItemEffect item, int x, int y) {
+        item.hotbar = true;
+        guiItem(item, x, y, 1);
     }
 
     public static void matchGuiItem(GuiItemRenderState state, GuiItemAtlas.SlotView slot) {
@@ -404,9 +411,25 @@ public final class LuaPostEffects {
         float x = pose.m00() * state.x() + pose.m10() * state.y() + pose.m20();
         float y = pose.m01() * state.x() + pose.m11() * state.y() + pose.m21();
         for (var item : guiItems) {
+            if (item.hotbar) {
+                if (item.atlas == null && state.x() == item.x && state.y() == item.y) {
+                    item.atlas = slot;
+                    item.x = x;
+                    item.y = y;
+                    item.scale = pose.m00();
+                    item.scaleY = pose.m11();
+                }
+                continue;
+            }
             if (Math.abs(item.x - x) < .01f && Math.abs(item.y - y) < .01f &&
                     Math.abs(item.scale - pose.m00()) < .001f) item.atlas = slot;
         }
+    }
+
+    private static final List<float[]> tooltipBounds = new ArrayList<>();
+
+    public static void tooltip(float x, float y, float width, float height) {
+        tooltipBounds.add(new float[]{x, y, width, height});
     }
 
     public static void drawGuiItems(boolean under) {
@@ -416,6 +439,14 @@ public final class LuaPostEffects {
         float sx = (float) main.width / mc.getWindow().getGuiScaledWidth();
         float sy = (float) main.height / mc.getWindow().getGuiScaledHeight();
         try {
+            List<int[]> occluders = new ArrayList<>();
+            if (!under) {
+                for (var box : tooltipBounds) {
+                    var bounds = clipRect(new float[]{box[0] * sx, main.height - (box[1] + box[3]) * sy,
+                            box[2] * sx, box[3] * sy}, 0, main);
+                    if (bounds != null) occluders.add(bounds);
+                }
+            }
             Program atlasProgram = null;
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             for (var item : guiItems) {
@@ -427,8 +458,8 @@ public final class LuaPostEffects {
                     itemMask = ensureColorTarget(itemMask, "Lua item icon", main.width, main.height);
                     snapshotItems(main, encoder);
                 }
-                float size = 16f * item.scale;
-                float[] rect = {item.x * sx, main.height - (item.y + size) * sy, size * sx, size * sy};
+                float w = 16f * item.scale, h = 16f * item.scaleY;
+                float[] rect = {item.x * sx, main.height - (item.y + h) * sy, w * sx, h * sy};
                 int[] clip = clipRect(rect, 0, main);
                 if (clip == null) continue;
                 float[] uv = {slot.u0(), slot.v1(), slot.u1(), slot.v0()};
@@ -436,7 +467,7 @@ public final class LuaPostEffects {
                         uniformData(rect, 0, uv, e.color), true, clip, slot.textureView());
                 float unit = (sx + sy) * .5f;
                 renderEffect(encoder, new UiEffect(e.program, e.images, rect, e.radius * unit,
-                        e.margin * unit, e.params, e.color, under), itemMask, main, scratch);
+                        e.margin * unit, e.params, e.color, under), itemMask, main, scratch, occluders);
             }
         } catch (IOException | RuntimeException e) {
             com.mojang.logging.LogUtils.getLogger().error("GUI item shader failed", e);
@@ -450,11 +481,14 @@ public final class LuaPostEffects {
     }
 
     public static void submitWorldItem(ItemEffect item, ItemStackRenderState model, PoseStack pose,
-                                       SubmitNodeCollector queue) {
+                                       SubmitNodeCollector queue, org.joml.Matrix4fc view) {
         var previous = capturing;
         capturing = item;
         try {
-            if (item != null) worldItems.add(item);
+            if (item != null) {
+                item.view = new Matrix4f(view);
+                worldItems.add(item);
+            }
             model.submit(pose, queue, 0xF000F0, OverlayTexture.NO_OVERLAY, 0);
         } finally {
             capturing = previous;
@@ -469,10 +503,19 @@ public final class LuaPostEffects {
             for (var item : worldItems) {
                 if (item.layers.isEmpty() && item.meshes.isEmpty()) continue;
                 clearSilhouette();
-                item.layers.forEach(LuaPostEffects::drawLayer);
-                for (var mesh : item.meshes) {
-                    drawMaskBuffer(mesh.vertices(), mesh.indexCount(),
-                            mesh.texture() != null ? mesh.texture() : whiteTexture(), RenderPipelines.OUTLINE_NO_CULL);
+                // The level pass has popped the camera rotation. The pose already
+                // contains the camera-relative translation, so restore rotation only.
+                var modelView = RenderSystem.getModelViewStack();
+                modelView.pushMatrix();
+                try {
+                    modelView.set(item.view);
+                    item.layers.forEach(LuaPostEffects::drawLayer);
+                    for (var mesh : item.meshes) {
+                        drawMaskBuffer(mesh.vertices(), mesh.indexCount(),
+                                mesh.texture() != null ? mesh.texture() : whiteTexture(), RenderPipelines.OUTLINE_NO_CULL);
+                    }
+                } finally {
+                    modelView.popMatrix();
                 }
                 var e = item.effect;
                 float[] rect = {0, 0, main.width, main.height};
@@ -817,6 +860,7 @@ public final class LuaPostEffects {
     }
 
     public static void clearHudShaders() {
+        tooltipBounds.clear();
         guiItems.clear();
         hudShaders.clear();
     }
@@ -957,10 +1001,39 @@ public final class LuaPostEffects {
 
     private static void renderEffect(CommandEncoder encoder, UiEffect effect, RenderTarget base,
                                      RenderTarget composite, RenderTarget main) {
+        renderEffect(encoder, effect, base, composite, main, List.of());
+    }
+
+    private static void renderEffect(CommandEncoder encoder, UiEffect effect, RenderTarget base,
+                                     RenderTarget composite, RenderTarget main, List<int[]> occluders) {
         int[] clip = clipRect(effect.rect, effect.margin, composite);
         if (clip == null) return;
-        renderInto(encoder, effect.program, base, composite, main, effect.images,
-                uniformData(effect.rect, effect.radius, effect.params, effect.color), false, clip);
+        List<int[]> regions = List.of(clip);
+        for (var box : occluders) {
+            var visible = new ArrayList<int[]>();
+            for (var region : regions) subtractTooltip(region, box, visible);
+            regions = visible;
+        }
+        for (var region : regions) {
+            renderInto(encoder, effect.program, base, composite, main, effect.images,
+                    uniformData(effect.rect, effect.radius, effect.params, effect.color), false, region);
+        }
+    }
+
+    // The GUI is already composited. Leave tooltip pixels untouched, including
+    // where only the outline margin overlaps the tooltip.
+    private static void subtractTooltip(int[] r, int[] box, List<int[]> out) {
+        int right = r[0] + r[2], top = r[1] + r[3];
+        int x0 = Math.max(r[0], box[0]), y0 = Math.max(r[1], box[1]);
+        int x1 = Math.min(right, box[0] + box[2]), y1 = Math.min(top, box[1] + box[3]);
+        if (x1 <= x0 || y1 <= y0) {
+            out.add(r);
+            return;
+        }
+        if (y0 > r[1]) out.add(new int[]{r[0], r[1], r[2], y0 - r[1]});
+        if (y1 < top) out.add(new int[]{r[0], y1, r[2], top - y1});
+        if (x0 > r[0]) out.add(new int[]{r[0], y0, x0 - r[0], y1 - y0});
+        if (x1 < right) out.add(new int[]{x1, y0, right - x1, y1 - y0});
     }
 
     private static int[] clipRect(float[] rect, float m, RenderTarget composite) {
