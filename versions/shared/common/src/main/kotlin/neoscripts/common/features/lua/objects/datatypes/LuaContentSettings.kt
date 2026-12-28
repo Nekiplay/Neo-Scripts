@@ -78,6 +78,7 @@ class LuaContentSettings(
     var name: String? = null,
     var texture: String? = null,
     var model: String? = null,
+    var facing: String = "fixed",
     var maxStackSize: Int = 64,
     var fireResistant: Boolean = false,
     var rarity: String? = null,
@@ -106,6 +107,8 @@ class LuaContentSettings(
     // Кастомная коллизия: список боксов [x1,y1,z1,x2,y2,z2] в координатах 0..32 (16=1 блок, 32=2 блока высоты)
     // Задается через shape / collisionShape / boxes : { {from={0,0,0},to={16,32,16}}, {0,0,0,16,16,16}, ... }
     var shapeBoxes: MutableList<DoubleArray>? = null,
+    var hitboxBoxes: MutableList<DoubleArray>? = null,
+    var collisionBoxes: MutableList<DoubleArray>? = null,
     var textures: MutableMap<String, String>? = null,
     // Лут блока: nil = дроп себя (дефолт), пустой список = ничего не дропает, иначе список DropEntry
     var drops: MutableList<DropEntry>? = null,
@@ -196,7 +199,10 @@ class LuaContentSettings(
         "offsetType", "offset_type", "offset" -> offsetType?.let { LuaValue.valueOf(it) } ?: LuaValue.NIL
         "copyFrom", "copy_from", "fullCopy", "full_copy", "copy" -> copyFrom?.let { LuaValue.valueOf(it) } ?: LuaValue.NIL
         "ignitedByLava", "ignited_by_lava" -> ignitedByLava?.let { LuaValue.valueOf(it) } ?: LuaValue.NIL
-        "shape", "collisionShape", "collision_shape", "boxes", "collisionBoxes", "collision_boxes", "hitbox", "hitBox" -> shapeBoxes?.let { boxesToLua(it) } ?: LuaValue.NIL
+        "facing" -> LuaValue.valueOf(facing)
+        "shape", "boxes" -> (shapeBoxes ?: hitboxBoxes ?: collisionBoxes)?.let { boxesToLua(it) } ?: LuaValue.NIL
+        "hitbox", "hitBox" -> (hitboxBoxes ?: shapeBoxes ?: collisionBoxes)?.let { boxesToLua(it) } ?: LuaValue.NIL
+        "collisionShape", "collision_shape", "collisionBoxes", "collision_boxes" -> (collisionBoxes ?: shapeBoxes ?: hitboxBoxes)?.let { boxesToLua(it) } ?: LuaValue.NIL
         "tool", "mineableTool", "mineable_tool", "harvestTool", "harvest_tool" -> mineableTool?.let { LuaValue.valueOf(it) } ?: LuaValue.NIL
         "tier", "miningTier", "mining_tier", "miningLevel", "mining_level", "needsTier", "needs_tier" -> miningTier?.let { LuaValue.valueOf(it) } ?: LuaValue.NIL
         "textures", "textureMap", "texture_map" -> textures?.let { mapToLua(it) } ?: LuaValue.NIL
@@ -247,9 +253,10 @@ class LuaContentSettings(
             "offsetType", "offset_type", "offset" -> offsetType = if (value.isnil()) null else value.tojstring()
             "copyFrom", "copy_from", "fullCopy", "full_copy", "copy" -> copyFrom = if (value.isnil()) null else value.tojstring()
             "ignitedByLava", "ignited_by_lava" -> ignitedByLava = if (value.isnil()) null else value.toboolean()
-            "shape", "collisionShape", "collision_shape", "boxes", "collisionBoxes", "collision_boxes", "hitbox", "hitBox" -> {
-                if (value.isnil()) shapeBoxes = null else shapeBoxes = parseShapeValue(value)
-            }
+            "facing" -> facing = value.optjstring("fixed")
+            "shape", "boxes" -> shapeBoxes = parseShapeValue(value)
+            "hitbox", "hitBox" -> hitboxBoxes = parseShapeValue(value)
+            "collisionShape", "collision_shape", "collisionBoxes", "collision_boxes" -> collisionBoxes = parseShapeValue(value)
             "tool", "mineableTool", "mineable_tool", "harvestTool", "harvest_tool" -> mineableTool = if (value.isnil()) null else value.tojstring().lowercase()
             "tier", "miningTier", "mining_tier", "miningLevel", "mining_level", "needsTier", "needs_tier", "level" -> miningTier = if (value.isnil()) null else value.tojstring().lowercase()
             "textures", "textureMap", "texture_map" -> {
@@ -965,13 +972,11 @@ class LuaContentSettings(
             settings.offsetType = str("offsetType", "offset_type", "offset")
             settings.copyFrom = str("copyFrom", "copy_from", "fullCopy", "full_copy", "copy")
             bool("ignitedByLava", "ignited_by_lava")?.let { settings.ignitedByLava = it }
-            // shape: пробуем каждый ключ
-            for (k in arrayOf("shape", "collisionShape", "collision_shape", "boxes", "collisionBoxes", "collision_boxes", "hitbox", "hitBox")) {
-                val v = table.get(k)
-                if (!v.isnil()) {
-                    parseShapeValue(v)?.let { settings.shapeBoxes = it; break }
-                }
-            }
+            fun boxes(vararg keys: String) = keys.firstNotNullOfOrNull { parseShapeValue(table.get(it)) }
+            settings.facing = str("facing") ?: "fixed"
+            settings.shapeBoxes = boxes("shape", "boxes")
+            settings.hitboxBoxes = boxes("hitbox", "hitBox")
+            settings.collisionBoxes = boxes("collisionShape", "collision_shape", "collisionBoxes", "collision_boxes")
             // tool / tier: строковые, но requiresTool может быть строкой-tier
             settings.mineableTool = str("tool", "mineableTool", "mineable_tool", "harvestTool", "harvest_tool")
             settings.miningTier = str("tier", "miningTier", "mining_tier", "miningLevel", "mining_level", "needsTier", "needs_tier", "level")

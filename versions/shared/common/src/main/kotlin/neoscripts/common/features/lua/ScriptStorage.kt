@@ -27,7 +27,8 @@ internal object ScriptStorage {
         }
     }
 
-    private fun decode(json: JsonElement): LuaValue = when {
+    internal fun decode(json: JsonElement): LuaValue = when {
+        json.isJsonNull -> LuaValue.NIL
         json.isJsonObject -> LuaTable().apply { json.asJsonObject.entrySet().forEach { set(it.key, decode(it.value)) } }
         json.isJsonArray -> LuaValue.listOf(json.asJsonArray.map { decode(it) }.toTypedArray())
         json.asJsonPrimitive.isBoolean -> LuaValue.valueOf(json.asBoolean)

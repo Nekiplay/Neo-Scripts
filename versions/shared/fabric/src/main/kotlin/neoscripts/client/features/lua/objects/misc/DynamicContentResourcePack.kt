@@ -104,12 +104,7 @@ object DynamicContentResourcePack : PackResources {
         return if (isBlock) "minecraft:block/$parent" else "minecraft:item/$parent"
     }
 
-    private fun buildStairsBlockstate(ns: String, path: String): String {
-        val m = "$ns:block/$path"
-        val mi = "$ns:block/${path}_inner"
-        val mo = "$ns:block/${path}_outer"
-        return """{"variants":{"facing=east,half=bottom,shape=straight":{"model":"$m"},"facing=west,half=bottom,shape=straight":{"model":"$m","y":180,"uvlock":true},"facing=south,half=bottom,shape=straight":{"model":"$m","y":90,"uvlock":true},"facing=north,half=bottom,shape=straight":{"model":"$m","y":270,"uvlock":true},"facing=east,half=bottom,shape=inner_left":{"model":"$mi"},"facing=west,half=bottom,shape=inner_left":{"model":"$mi","y":180,"uvlock":true},"facing=south,half=bottom,shape=inner_left":{"model":"$mi","y":90,"uvlock":true},"facing=north,half=bottom,shape=inner_left":{"model":"$mi","y":270,"uvlock":true},"facing=east,half=bottom,shape=inner_right":{"model":"$mo"},"facing=west,half=bottom,shape=inner_right":{"model":"$mo","y":180,"uvlock":true},"facing=south,half=bottom,shape=inner_right":{"model":"$mo","y":90,"uvlock":true},"facing=north,half=bottom,shape=inner_right":{"model":"$mo","y":270,"uvlock":true},"facing=east,half=bottom,shape=outer_left":{"model":"$mo"},"facing=west,half=bottom,shape=outer_left":{"model":"$mo","y":180,"uvlock":true},"facing=south,half=bottom,shape=outer_left":{"model":"$mo","y":90,"uvlock":true},"facing=north,half=bottom,shape=outer_left":{"model":"$mo","y":270,"uvlock":true},"facing=east,half=bottom,shape=outer_right":{"model":"$mi"},"facing=west,half=bottom,shape=outer_right":{"model":"$mi","y":180,"uvlock":true},"facing=south,half=bottom,shape=outer_right":{"model":"$mi","y":90,"uvlock":true},"facing=north,half=bottom,shape=outer_right":{"model":"$mi","y":270,"uvlock":true},"facing=east,half=top,shape=straight":{"model":"$m","x":180,"uvlock":true},"facing=west,half=top,shape=straight":{"model":"$m","x":180,"y":180,"uvlock":true},"facing=south,half=top,shape=straight":{"model":"$m","x":180,"y":90,"uvlock":true},"facing=north,half=top,shape=straight":{"model":"$m","x":180,"y":270,"uvlock":true}}}"""
-    }
+
 
     private fun buildDoorBlockstate(ns: String, path: String): String {
         val b = "$ns:block/${path}_bottom"
@@ -186,7 +181,7 @@ object DynamicContentResourcePack : PackResources {
                             if (pngBytes != null) files["assets/$ns/textures/block/$path.png"] = pngBytes
                         }
                         "stairs" -> {
-                            files["assets/$ns/blockstates/$path.json"] = buildStairsBlockstate(ns, path).toByteArray(StandardCharsets.UTF_8)
+                            files["assets/$ns/blockstates/$path.json"] = BlockVariants.stairs("$ns:block/$path").toByteArray(StandardCharsets.UTF_8)
                             if (blockModelBytes != null) {
                                 files["assets/$ns/models/block/$path.json"] = blockModelBytes
                             } else {
@@ -194,13 +189,13 @@ object DynamicContentResourcePack : PackResources {
                                 files["assets/$ns/models/block/$path.json"] =
                                     """{"parent":"$parent","textures":{"bottom":"$tex","top":"$tex","side":"$tex"}}"""
                                         .toByteArray(StandardCharsets.UTF_8)
-                                files["assets/$ns/models/block/${path}_inner.json"] =
-                                    """{"parent":"minecraft:block/inner_stairs","textures":{"bottom":"$tex","top":"$tex","side":"$tex"}}"""
-                                        .toByteArray(StandardCharsets.UTF_8)
-                                files["assets/$ns/models/block/${path}_outer.json"] =
-                                    """{"parent":"minecraft:block/outer_stairs","textures":{"bottom":"$tex","top":"$tex","side":"$tex"}}"""
-                                        .toByteArray(StandardCharsets.UTF_8)
                             }
+                            files["assets/$ns/models/block/${path}_inner.json"] =
+                                """{"parent":"minecraft:block/inner_stairs","textures":{"bottom":"$tex","top":"$tex","side":"$tex"}}"""
+                                    .toByteArray(StandardCharsets.UTF_8)
+                            files["assets/$ns/models/block/${path}_outer.json"] =
+                                """{"parent":"minecraft:block/outer_stairs","textures":{"bottom":"$tex","top":"$tex","side":"$tex"}}"""
+                                    .toByteArray(StandardCharsets.UTF_8)
                             if (pngBytes != null) files["assets/$ns/textures/block/$path.png"] = pngBytes
                         }
                         "door" -> {
@@ -246,8 +241,8 @@ object DynamicContentResourcePack : PackResources {
                         else -> {
                             // обычный куб
                             files["assets/$ns/blockstates/$path.json"] =
-                                """{"variants":{"":{"model":"$ns:block/$path"}}}"""
-                                    .toByteArray(StandardCharsets.UTF_8)
+                                (if (blockType == "oriented") BlockVariants.oriented("$ns:block/$path")
+                                 else """{"variants":{"":{"model":"$ns:block/$path"}}}""").toByteArray(StandardCharsets.UTF_8)
                             if (blockModelBytes != null) {
                                 files["assets/$ns/models/block/$path.json"] = blockModelBytes
                             } else {

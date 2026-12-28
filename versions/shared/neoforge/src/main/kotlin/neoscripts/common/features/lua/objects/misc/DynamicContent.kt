@@ -8,6 +8,9 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
 import net.minecraft.core.component.DataComponents
+import com.nekiplay.neoscripts.common.features.lua.OrientedBlock
+import com.nekiplay.neoscripts.common.features.lua.OrientedShapes
+import com.nekiplay.neoscripts.common.features.lua.Placement
 import net.minecraft.tags.BlockTags
 import net.minecraft.world.food.FoodProperties
 import net.minecraft.world.item.BlockItem
@@ -510,23 +513,23 @@ object DynamicContent {
 
     fun getBlockShape(rawId: String): VoxelShape? = blockShapes[rawId]
 
-    private fun createVoxelBlock(props: BlockBehaviour.Properties, shape: VoxelShape, customName: net.minecraft.network.chat.MutableComponent?): Block {
+    private fun createVoxelBlock(props: BlockBehaviour.Properties, shape: VoxelShape, collision: VoxelShape, customName: net.minecraft.network.chat.MutableComponent?): Block {
         return if (customName != null) {
             object : Block(props) {
                 override fun getName() = customName
                 override fun getShape(state: BlockState, level: BlockGetter, pos: BlockPos, ctx: CollisionContext): VoxelShape = shape
-                override fun getCollisionShape(state: BlockState, level: BlockGetter, pos: BlockPos, ctx: CollisionContext): VoxelShape = shape
+                override fun getCollisionShape(state: BlockState, level: BlockGetter, pos: BlockPos, ctx: CollisionContext): VoxelShape = collision
                 override fun getOcclusionShape(state: BlockState): VoxelShape = shape
                 override fun getVisualShape(state: BlockState, level: BlockGetter, pos: BlockPos, ctx: CollisionContext): VoxelShape = shape
-                override fun getBlockSupportShape(state: BlockState, getter: BlockGetter, pos: BlockPos): VoxelShape = shape
+                override fun getBlockSupportShape(state: BlockState, getter: BlockGetter, pos: BlockPos): VoxelShape = collision
             }
         } else {
             object : Block(props) {
                 override fun getShape(state: BlockState, level: BlockGetter, pos: BlockPos, ctx: CollisionContext): VoxelShape = shape
-                override fun getCollisionShape(state: BlockState, level: BlockGetter, pos: BlockPos, ctx: CollisionContext): VoxelShape = shape
+                override fun getCollisionShape(state: BlockState, level: BlockGetter, pos: BlockPos, ctx: CollisionContext): VoxelShape = collision
                 override fun getOcclusionShape(state: BlockState): VoxelShape = shape
                 override fun getVisualShape(state: BlockState, level: BlockGetter, pos: BlockPos, ctx: CollisionContext): VoxelShape = shape
-                override fun getBlockSupportShape(state: BlockState, getter: BlockGetter, pos: BlockPos): VoxelShape = shape
+                override fun getBlockSupportShape(state: BlockState, getter: BlockGetter, pos: BlockPos): VoxelShape = collision
             }
         }
     }
@@ -606,11 +609,24 @@ object DynamicContent {
                 ?: BlockBehaviour.Properties.of().setId(key)
             val customName = settings?.displayName()
 
-            val boxes = settings?.shapeBoxes
-            val block: Block = if (boxes != null && boxes.isNotEmpty()) {
-                val shape = buildVoxelShape(boxes)
+            val facing = Placement.parse(settings?.facing ?: "fixed")
+            val boxes = settings?.hitboxBoxes ?: settings?.shapeBoxes ?: settings?.collisionBoxes
+            val block: Block = if (boxes != null || facing != Placement.FIXED) {
+                val shape = boxes?.let { buildVoxelShape(it) } ?: Shapes.block()
                 blockShapes[rawId] = shape
-                createVoxelBlock(props, shape, customName)
+                val solid = settings?.collisionBoxes ?: settings?.shapeBoxes ?: boxes
+                val collision = when {
+                    settings?.noCollision == true -> Shapes.empty()
+                    solid == null || solid === boxes -> shape
+                    else -> buildVoxelShape(solid)
+                }
+                if (facing == Placement.FIXED) createVoxelBlock(props, shape, collision, customName)
+                else {
+                    blockTypes[rawId] = "oriented"
+                    val geometry = OrientedShapes(facing, shape, collision)
+                    if (customName == null) OrientedBlock(props, geometry)
+                    else object : OrientedBlock(props, geometry) { override fun getName() = customName }
+                }
             } else {
                 if (customName != null) {
                     object : Block(props) {

@@ -37,6 +37,7 @@ internal object ReliefModels {
         mutableMapOf<Identifier, ByteArray>().apply {
             for (index in 0 until RuntimeBlocks.COUNT) {
                 blockFiles(this, RuntimeBlocks.carrier(index).path, "minecraft:block/stone")
+                blockFiles(this, RuntimeBlocks.carrier(index, true).path, "minecraft:block/stone_stairs")
             }
         }
     }
@@ -55,7 +56,20 @@ internal object ReliefModels {
                         """{"parent":"minecraft:block/cube_all","textures":{"all":"$sprite"}}""".toByteArray()
                     sprite
                 }
-                blockFiles(files, def.base.path, model)
+                val stairs = def.block.stairs
+                val placed = if (stairs && def.texture != null) {
+                    for (suffix in listOf("", "_inner", "_outer")) {
+                        val parent = if (suffix.isEmpty()) "stairs" else suffix.drop(1) + "_stairs"
+                        files[id("models/block/$path$suffix.json")] =
+                            """{"parent":"minecraft:block/$parent","textures":{"bottom":"$model","top":"$model","side":"$model"}}""".toByteArray()
+                    }
+                    model
+                } else if (stairs && !model.endsWith("_stairs")) "${model}_stairs" else model
+                blockFiles(files, def.base.path, placed)
+                val state = id("blockstates/${def.base.path}.json")
+                if (stairs) files[state] = BlockVariants.stairs(placed).toByteArray()
+                else if (def.block.facing != com.nekiplay.neoscripts.common.features.lua.Placement.FIXED)
+                    files[state] = BlockVariants.oriented(placed).toByteArray()
                 files[id("items/$path.json")] = files.getValue(id("items/${def.base.path}.json"))
                 continue
             }
@@ -76,6 +90,10 @@ internal object ReliefModels {
     }
 
     fun createPack(): Pack {
+        com.nekiplay.neoscripts.common.features.lua.BlockModels.read = { path ->
+            Minecraft.getInstance().resourceManager.getResource(path).orElse(null)
+                ?.openAsReader()?.use { it.readText() }
+        }
         val supplier = object : Pack.ResourcesSupplier {
             // #if MC_26_2
             override fun openPrimary(info: PackLocationInfo): PackResources = Snapshot(emptyMap())

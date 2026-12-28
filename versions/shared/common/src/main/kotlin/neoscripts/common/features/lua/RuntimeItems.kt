@@ -48,7 +48,7 @@ object RuntimeItems {
         if (items.isEmpty()) return
         for (item in items) {
             val previous = active[item.id]
-            require(previous == null || previous.block?.index == item.block?.index) { "Cannot change block slot for ${item.id}" }
+            require(previous == null || (previous.block?.index == item.block?.index && previous.block?.stairs == item.block?.stairs)) { "Cannot change block slot for ${item.id}" }
             item.block?.let {
                 val occupied = slots[it.index]
                 require(occupied == null || occupied.id == item.id) { "Block slot ${it.index} already in use" }
@@ -71,7 +71,8 @@ object RuntimeItems {
         return tag.copyTag().getString(MARKER).orElse(null)
     }
 
-    private fun definition(raw: String, settings: LuaTable, isBlock: Boolean): Definition {
+    private fun definition(raw: String, settings: LuaTable, method: String): Definition {
+        val isBlock = method != "registerItem"
         val id = Identifier.parse(raw)
         require(raw == id.toString() && id.namespace != "minecraft" && id.namespace.matches(Regex("[a-z0-9_-]+")) && raw.length <= 120 &&
             id.path.matches(Regex("[a-z0-9_-]+(/[a-z0-9_-]+)*")) && !BuiltInRegistries.ITEM.containsKey(id)) {
@@ -80,8 +81,8 @@ object RuntimeItems {
         val fields = setOf("name", "maxStackSize", "texture", "model") +
             if (isBlock) RuntimeBlocks.fields else setOf("base")
         for (key in settings.keys()) require(key.tojstring() in fields) { "Unsupported runtime item field: $key" }
-        val block = if (isBlock) RuntimeBlocks.parse(settings) else null
-        val base = if (block != null) RuntimeBlocks.carrier(block.index) else Identifier.parse(settings.get("base").optjstring("minecraft:paper"))
+        val block = if (isBlock) RuntimeBlocks.parse(settings, method == "registerStairs") else null
+        val base = if (block != null) RuntimeBlocks.carrier(block.index, block.stairs) else Identifier.parse(settings.get("base").optjstring("minecraft:paper"))
         val item = BuiltInRegistries.ITEM.get(base).orElseThrow { LuaError("Unknown base item: $base") }.value()
         val size = settings.get("maxStackSize").optint(item.defaultInstance.maxStackSize)
         require((isBlock || base.namespace == "minecraft") && !item.defaultInstance.isEmpty && size in 1..item.defaultInstance.maxStackSize)
@@ -107,10 +108,10 @@ object RuntimeItems {
         val content = LuaTable()
         val settings = luaFn { if (it.arg1().isnil()) LuaTable() else it.checktable(1) }
         for (alias in listOf("createSettings", "itemSettings", "blockSettings", "contentSettings")) content.set(alias, settings)
-        for (method in listOf("registerItem", "registerBlock")) content.set(method, luaFn { args ->
+        for (method in listOf("registerItem", "registerBlock", "registerStairs")) content.set(method, luaFn { args ->
             val id = args.checkjstring(1)
             require(id !in definitions && definitions.size < 256) { "Duplicate item or too many runtime items: $id" }
-            val def = definition(id, args.opttable(2, LuaTable()), method == "registerBlock")
+            val def = definition(id, args.opttable(2, LuaTable()), method)
             if (def.block != null) require(definitions.values.none { it.block?.index == def.block.index }) {
                 "Duplicate block slot: ${def.block.index}"
             }

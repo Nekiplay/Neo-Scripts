@@ -13,6 +13,12 @@ local scripts = {
             slot = 8, name = "Slippery Block", model = "minecraft:block/diamond_block",
             hardness = 0.5, friction = 0.98, sound = "glass"
         })))
+        assert(content.registerBlock("minigame:display", {
+            slot = 10, facing = "player", model = "minecraft:block/furnace"
+        }))
+        assert(content.registerStairs("minigame:steps", {
+            slot = 11, model = "minecraft:block/oak_stairs", sound = "wood"
+        }))
     ]] }
 }
 
@@ -36,6 +42,8 @@ registerUseBlockCallback(function(e)
     return true
 end)
 
+-- /give @s minigame:display 1
+-- /give @s minigame:steps 16
 -- /give @s minigame:logo 4
 -- /setblock ~ ~ ~2 minigame:logo
 -- /fill ~1 ~ ~2 ~3 ~ ~2 minigame:ice

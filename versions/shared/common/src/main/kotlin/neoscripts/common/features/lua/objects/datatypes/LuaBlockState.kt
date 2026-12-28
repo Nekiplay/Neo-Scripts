@@ -4,6 +4,8 @@ import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.core.LuaDir
 import com.nekiplay.neoscripts.client.sugar.getFormattedString
 import com.nekiplay.neoscripts.client.sugar.isDirection
 import com.nekiplay.neoscripts.client.sugar.toDirection
+import com.nekiplay.neoscripts.common.features.lua.BlockModels
+import com.nekiplay.neoscripts.common.features.lua.luaFn
 import com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks
 import net.minecraft.core.Direction
 import net.minecraft.core.registries.BuiltInRegistries
@@ -39,6 +41,10 @@ class LuaBlockState(var blockState: BlockState) : LuaUserdata(blockState) {
             "translation_id" -> valueOf(blockState.block.descriptionId)
             "name" -> valueOf(RuntimeBlocks.definition(blockState)?.name ?: blockState.block.name.getFormattedString())
             "type" -> valueOf(blockState.toString())
+            "model" -> BlockModels.lookup(blockState)
+            "models" -> BlockModels.lookup(blockState, true)
+            "getModel" -> luaFn { BlockModels.lookup(blockState) }
+            "getModels" -> luaFn { BlockModels.lookup(blockState, true) }
             "hardness" -> valueOf(RuntimeBlocks.definition(blockState)?.block?.hardness?.toDouble() ?: blockState.block.friction.toDouble())
             "blast_resistance", "blastResistance" -> valueOf(blockState.block.explosionResistance.toDouble())
             "is_solid", "isSolid" -> valueOf(RuntimeBlocks.definition(blockState)?.block?.collision ?: blockState.isSolid)
