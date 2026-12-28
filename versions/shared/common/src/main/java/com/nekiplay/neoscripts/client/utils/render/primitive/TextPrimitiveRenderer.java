@@ -22,7 +22,7 @@ public final class TextPrimitiveRenderer implements PrimitiveRenderer<TextRender
     private static final @Nullable RenderPipeline CAXTON_SEE_THROUGH = CaxtonCompatibility.getSeeThroughTextPipeline().orElse(null);
     private static final @Nullable RenderPipeline CAXTON_NORMAL = CaxtonCompatibility.getTextPipeline().orElse(null);
 
-    public static RenderPipeline getPipeline(boolean seeThrough, boolean intensity) {
+    private static RenderPipeline getPipeline(boolean seeThrough, boolean intensity) {
         if (seeThrough) {
             return CAXTON_SEE_THROUGH != null ? CAXTON_SEE_THROUGH : (intensity ? RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH : RenderPipelines.TEXT_SEE_THROUGH);
         } else {

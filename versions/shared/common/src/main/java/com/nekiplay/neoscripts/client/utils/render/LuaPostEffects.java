@@ -5,7 +5,7 @@ import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.util.LightCoordsUtil;
-import com.nekiplay.neoscripts.client.utils.render.primitive.TextPrimitiveRenderer;
+import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.state.gui.GuiItemRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -188,10 +188,11 @@ public final class LuaPostEffects {
             return new Program(null, false, false, false, null, compute);
         }
         String target = key.target();
-        boolean depth = target.equals("world");
-        boolean params = target.equals("2d") || target.equals("2d_effect");
+        boolean text = target.equals("world_text") || target.equals("world_text_prepass");
+        boolean depth = target.equals("world") || text;
+        boolean params = text || target.equals("2d") || target.equals("2d_effect");
         boolean scene = params || target.equals("held_composite");
-        boolean blend = target.equals("2d_effect") || target.equals("2d_blend");
+        boolean blend = target.equals("world_text") || target.equals("2d_effect") || target.equals("2d_blend");
         var id = Identifier.fromNamespaceAndPath("neoscripts", "post/lua_" + serial++);
         // #if MC_26_2
         var layout = BindGroupLayout.builder().withSampler("InSampler");
@@ -279,8 +280,8 @@ public final class LuaPostEffects {
             throw new IOException("Named textures require a graphics pass");
         if (WorldShaders.isSurface(stage) && key.stages().containsKey("compute"))
             throw new IOException("Surface shaders require a fragment stage");
-        if (stage.equals("2d_effect") && key.stages().containsKey("compute"))
-            throw new IOException("2D rect effects require a graphics pass");
+        if ((stage.equals("2d_effect") || stage.startsWith("world_text")) && key.stages().containsKey("compute"))
+            throw new IOException("Mask and rectangle effects require a graphics pass");
         String previousFailure = failedPrograms.get(key);
         if (previousFailure != null) throw new IOException(previousFailure);
         Map<String, AbstractTexture> loaded = new LinkedHashMap<>();
@@ -365,6 +366,7 @@ public final class LuaPostEffects {
         private boolean hotbar;
         private Matrix4f view;
         private TextMask text;
+        private Program textPrepass;
 
         private MaskEffect(UiEffect effect) {
             this.effect = effect;
@@ -394,9 +396,13 @@ public final class LuaPostEffects {
             """;
 
     public static MaskEffect maskEffect(LuaValue source, Map<String, String> images, float[] params,
-                                        float[] color, float radius, float margin, boolean under) throws IOException {
-        var pass = compile("2d_effect", source, images);
-        return new MaskEffect(new UiEffect(pass.program, pass.images, new float[4], radius, margin, params, color, under));
+                                        float[] color, float radius, float margin, boolean under,
+                                        boolean worldText, LuaValue prepass) throws IOException {
+        var pass = compile(worldText ? "world_text" : "2d_effect", source, images);
+        var effect = new MaskEffect(new UiEffect(pass.program, pass.images, new float[4], radius, margin, params, color, under));
+        if (worldText && !prepass.isnil())
+            effect.textPrepass = compile("world_text_prepass", prepass, images).program;
+        return effect;
     }
 
     private record TextMask(Font.PreparedText glyphs, Matrix4f pose, boolean gui, boolean throughWalls) {}
@@ -422,6 +428,35 @@ public final class LuaPostEffects {
         worldItems.add(effect);
     }
 
+    // The mask is a separate pass after level rendering. Use the font atlas
+    // directly so it doesn't depend on world fog, lightmap or transparency passes.
+    private static final class WorldGlyphPipelines {
+        static final RenderPipeline COLOR = create(false);
+        static final RenderPipeline GRAY = create(true);
+
+        private static RenderPipeline create(boolean grayscale) {
+            var builder = RenderPipeline.builder()
+                    .withLocation(Identifier.fromNamespaceAndPath("neoscripts",
+                            grayscale ? "mask/text_gray" : "mask/text_color"))
+                    // #if MC_26_2
+                    .withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
+                    // #else
+                    //| .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+                    //| .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+                    // #endif
+                    .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+                    .withVertexShader("core/text").withFragmentShader("core/text")
+                    .withShaderDefine("IS_GUI")
+                    .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+                    .withPrimitiveTopology(PrimitiveTopology.QUADS)
+                    .withColorTargetState(ColorTargetState.DEFAULT)
+                    .withDepthStencilState(DepthStencilState.DEFAULT)
+                    .withCull(false);
+            if (grayscale) builder.withShaderDefine("IS_GRAYSCALE");
+            return builder.build();
+        }
+    }
+
     // Batch consecutive glyphs that share a font atlas and pipeline, preserving
     // shadow, formatting and decoration order across atlas changes.
     private static void drawTextMask(TextMask text) {
@@ -443,8 +478,8 @@ public final class LuaPostEffects {
                         next = glyph.guiPipeline();
                         // #endif
                     } else {
-                        next = TextPrimitiveRenderer.getPipeline(text.throughWalls,
-                                glyph.guiPipeline() == RenderPipelines.GUI_TEXT_GRAYSCALE);
+                        next = glyph.guiPipeline() == RenderPipelines.GUI_TEXT_GRAYSCALE
+                                ? WorldGlyphPipelines.GRAY : WorldGlyphPipelines.COLOR;
                     }
                     if (next != pipeline || atlas != glyph.textureView()) {
                         flush();
@@ -460,8 +495,7 @@ public final class LuaPostEffects {
                     try (var mesh = buffer.build()) {
                         if (mesh == null) return;
                         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-                        var textures = text.gui ? TextureSetup.singleTexture(atlas, sampler)
-                                : TextureSetup.singleTextureWithLightmap(atlas, sampler);
+                        var textures = TextureSetup.singleTexture(atlas, sampler);
                         try (var vertices = RenderSystem.getDevice().createBuffer(() -> "Lua text mask",
                                 GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer())) {
                             var view = text.gui ? new Matrix4f().translation(0, 0, -6000)
@@ -623,8 +657,17 @@ public final class LuaPostEffects {
                 }
                 var e = item.effect;
                 float[] rect = {0, 0, main.width, main.height};
-                renderInto(encoder, e.program, silhouetteMask, main, scratch, e.images,
-                        uniformData(rect, e.radius, e.params, e.color), false);
+                var uniforms = uniformData(rect, e.radius, e.params, e.color);
+                if (item.textPrepass == null) {
+                    renderInto(encoder, e.program, silhouetteMask, main, scratch, e.images, uniforms, false);
+                } else {
+                    // Same two-pass contract as held_outline. Only swap the color
+                    // input so both passes keep the original glyph depth.
+                    heldIntermediate = ensureColorTarget(heldIntermediate, "Lua mask prepass", main.width, main.height);
+                    renderInto(encoder, item.textPrepass, silhouetteMask, heldIntermediate, scratch, e.images, uniforms, true);
+                    renderInto(encoder, e.program, silhouetteMask, main, silhouetteMask, e.images,
+                            uniforms, false, null, heldIntermediate.getColorTextureView());
+                }
             }
         } catch (RuntimeException e) {
             com.mojang.logging.LogUtils.getLogger().error("World mask shader failed", e);
@@ -893,10 +936,8 @@ public final class LuaPostEffects {
             pass.setUniform("DynamicTransforms", transforms);
             // #if MC_26_2
             pass.bindTexture("Sampler0", setup.texure0(), setup.sampler0());
-            if (setup.texure2() != null) pass.bindTexture("Sampler2", setup.texure2(), setup.sampler2());
             // #else
             //| pass.setUniform("Sampler0", setup.texure0(), setup.sampler0());
-            //| if (setup.texure2() != null) pass.setUniform("Sampler2", setup.texure2(), setup.sampler2());
             // #endif
             pass.setVertexBuffer(0, vertices.slice());
             pass.setIndexBuffer(indexBuffer, indices.type());

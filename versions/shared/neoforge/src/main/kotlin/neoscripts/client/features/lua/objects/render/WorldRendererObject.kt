@@ -735,7 +735,7 @@ void main() {
             val throughWalls = args.optboolean(offset + 5, true)
 
             val effect = try {
-                MaskShaders.text(args.arg(offset + 9), text, requestAssets)
+                MaskShaders.text(args.arg(offset + 9), text, requestAssets, world = true)
             } catch (e: Exception) {
                 return varargsOf(FALSE, valueOf(e.message ?: "Text shader failed"))
             }

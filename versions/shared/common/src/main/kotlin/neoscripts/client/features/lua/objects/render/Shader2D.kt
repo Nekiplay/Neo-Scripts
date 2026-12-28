@@ -111,10 +111,10 @@ internal object MaskShaders {
         }
     }
 
-    fun text(input: LuaValue, text: String, assets: ServerAssets?) =
-        prepareMask(input, assets) { it.call(LuaValue.valueOf(text)) }
+    fun text(input: LuaValue, text: String, assets: ServerAssets?, world: Boolean = false) =
+        prepareMask(input, assets, world) { it.call(LuaValue.valueOf(text)) }
 
-    private fun prepareMask(input: LuaValue, assets: ServerAssets?,
+    private fun prepareMask(input: LuaValue, assets: ServerAssets?, worldText: Boolean = false,
                                    select: (LuaValue) -> LuaValue): LuaPostEffects.MaskEffect? {
         if (input.isnil()) return null
         fun field(name: String) = if (input.istable()) input.rawget(name) else LuaValue.NIL
@@ -124,11 +124,13 @@ internal object MaskShaders {
         fun size(name: String, default: Double) = field(name).optdouble(default).toFloat().also {
             require(it.isFinite() && it >= 0) { "Expected a non-negative finite $name" }
         }
+        val prepass = if (worldText) field("prepass") else LuaValue.NIL
+        val resolvedPrepass = if (prepass.isnil()) prepass else assets?.shaderSource(prepass) ?: prepass
         return LuaPostEffects.maskEffect(assets?.shaderSource(source) ?: source,
             shaderImages(field("textures"), assets),
             shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w")),
             shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a")),
-            size("radius", 0.0), size("margin", 32.0), field("under").optboolean(false))
+            size("radius", 0.0), size("margin", 32.0), field("under").optboolean(false), worldText, resolvedPrepass)
     }
 
     class Inventory(private val script: LuaClientScript) : VarArgFunction() {
