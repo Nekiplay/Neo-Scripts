@@ -1,5 +1,8 @@
 package com.nekiplay.neoscripts.common.features.lua.objects.datatypes
 
+import com.nekiplay.neoscripts.common.features.lua.TextureResources
+import com.nekiplay.neoscripts.common.features.lua.BlockModels
+import com.nekiplay.neoscripts.common.features.lua.luaFn
 import com.nekiplay.neoscripts.ClientMain.mc
 import com.nekiplay.neoscripts.client.sugar.getFormattedString
 import com.nekiplay.neoscripts.client.sugar.getHeadTexture
@@ -59,9 +62,21 @@ import org.luaj.vm2.lib.jse.JavaInstance
 class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
 
     override fun get(key: LuaValue): LuaValue {
+        val field = key.tojstring()
+        if (field == "texture" || field == "texture_pack" || field == "getTexture") {
+            return TextureResources.field(field) {
+                if (stack.isEmpty) null else TextureResources.item?.invoke(stack)
+            }
+        }
+        when (field) {
+            "getModel" -> return luaFn { BlockModels.lookupItem(stack) }
+            "getModels" -> return luaFn { BlockModels.lookupItem(stack, true) }
+            "model" -> return BlockModels.lookupItem(stack)
+            "models" -> return BlockModels.lookupItem(stack, true)
+        }
         if (stack.isEmpty) return NIL
 
-        return when (val field = key.tojstring()) {
+        return when (field) {
             "javaClass", "class" -> JavaInstance(stack);
             "count" -> valueOf(stack.count.toDouble())
             "max_count" -> valueOf(stack.maxStackSize.toDouble())
@@ -173,7 +188,7 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
                 }
                 enchantsTable
             }
-            "model", "model_id", "modelId" -> stack.get(DataComponents.CUSTOM_MODEL_DATA)
+            "model_id", "modelId" -> stack.get(DataComponents.CUSTOM_MODEL_DATA)
                 ?.strings()?.firstOrNull()?.let { valueOf(it) } ?: NIL
             "custom_model_data", "customModelData" -> stack.get(DataComponents.CUSTOM_MODEL_DATA)
                 ?.floats()?.firstOrNull()?.let { valueOf(it.toDouble()) } ?: NIL
@@ -310,7 +325,8 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
         if (stack.isEmpty) return
 
         when (val field = key.tojstring()) {
-            "model", "model_id", "modelId" -> setModelData(value, numeric = false)
+            "model" -> throw LuaError("model is read-only. Use model_id for the custom selector or item_model for the resource ID.")
+            "model_id", "modelId" -> setModelData(value, numeric = false)
             "custom_model_data", "customModelData" -> setModelData(value, numeric = true)
             "item_model", "itemModel" -> {
                 val model = if (value.isnil()) {

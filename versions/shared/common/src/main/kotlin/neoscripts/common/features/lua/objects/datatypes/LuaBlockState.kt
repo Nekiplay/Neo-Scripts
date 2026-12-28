@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.common.features.lua.objects.datatypes
 
+import com.nekiplay.neoscripts.common.features.lua.TextureResources
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.core.LuaDirection
 import com.nekiplay.neoscripts.client.sugar.getFormattedString
 import com.nekiplay.neoscripts.client.sugar.isDirection
@@ -41,6 +42,9 @@ class LuaBlockState(var blockState: BlockState) : LuaUserdata(blockState) {
             "translation_id" -> valueOf(blockState.block.descriptionId)
             "name" -> valueOf(RuntimeBlocks.definition(blockState)?.name ?: blockState.block.name.getFormattedString())
             "type" -> valueOf(blockState.toString())
+            "texture", "texture_pack", "getTexture" -> TextureResources.field(field) {
+                TextureResources.block?.invoke(blockState)
+            }
             "model" -> BlockModels.lookup(blockState)
             "models" -> BlockModels.lookup(blockState, true)
             "getModel" -> luaFn { BlockModels.lookup(blockState) }
