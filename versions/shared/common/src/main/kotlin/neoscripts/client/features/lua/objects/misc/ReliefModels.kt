@@ -2,6 +2,7 @@ package com.nekiplay.neoscripts.client.features.lua.objects.misc
 
 import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.common.features.lua.TextureResources
+import com.nekiplay.neoscripts.common.features.lua.BlockModels
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
 import net.minecraft.client.renderer.texture.TextureAtlasSprite
 import com.nekiplay.neoscripts.client.features.lua.ServerAssets
@@ -158,7 +159,10 @@ internal object ReliefModels {
                 Minecraft.getInstance().modelManager.blockStateModelSet.getParticleMaterial(state).sprite()
             )
         }
-        com.nekiplay.neoscripts.common.features.lua.BlockModels.read = { path ->
+        BlockModels.selectItem = { stack, json ->
+            selectItemModels(stack, json, Minecraft.getInstance().level)
+        }
+        BlockModels.read = { path ->
             Minecraft.getInstance().resourceManager.getResource(path).orElse(null)
                 ?.openAsReader()?.use { it.readText() }
         }
