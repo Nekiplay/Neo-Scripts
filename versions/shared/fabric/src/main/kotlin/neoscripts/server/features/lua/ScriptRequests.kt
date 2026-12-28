@@ -1,6 +1,7 @@
 package com.nekiplay.neoscripts.server.features.lua
 
 import com.nekiplay.neoscripts.common.network.NeoLuaS2CPayload
+import com.nekiplay.neoscripts.common.network.hasNeoScripts
 import net.minecraft.server.level.ServerPlayer
 import org.luaj.vm2.LuaError
 import org.luaj.vm2.LuaValue
@@ -38,7 +39,7 @@ object ScriptRequests {
             return if (elapsed < 5_000_000_000L) null else "disconnected"
         return try {
             // Channel negotiation may finish several ticks after JOIN.
-            val available = net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(player, NeoLuaS2CPayload.TYPE)
+            val available = hasNeoScripts(player)
             if (!available) return if (elapsed < 5_000_000_000L) null else "unavailable"
             if (payload != null) {
                 net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, payload)
@@ -52,7 +53,7 @@ object ScriptRequests {
             request.payload = null
             null
         } catch (e: Exception) {
-            if (request.ready) runCatching {
+            if (request.ready && hasNeoScripts(player)) runCatching {
                 net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, NeoLuaS2CPayload(CHANNEL, "$id\n@error\n-"))
             }
             com.nekiplay.neoscripts.ServerMain.LOGGER?.error("Failed to send client script request", e)

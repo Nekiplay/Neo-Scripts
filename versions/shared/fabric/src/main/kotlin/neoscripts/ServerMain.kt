@@ -1,18 +1,18 @@
 package com.nekiplay.neoscripts
 
+import com.nekiplay.neoscripts.common.network.RegistryView
+
 import com.nekiplay.neoscripts.server.features.lua.ServerScriptCommands
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.nekiplay.neoscripts.client.events.main.Callback
 import com.nekiplay.neoscripts.client.events.main.EventBus
-import com.nekiplay.neoscripts.client.features.commands.impl.LuaCommand
 import com.nekiplay.neoscripts.common.features.lua.LuaManager
 import com.nekiplay.neoscripts.server.features.modules.ModuleManager.registerInbuilt
 import com.nekiplay.neoscripts.common.features.creative.DynamicCreativeTab
 import com.nekiplay.neoscripts.server.features.modules.misc.LuaEvents
 import io.github.classgraph.ClassGraph
 import net.fabricmc.api.ModInitializer
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.ServerStarted
@@ -20,7 +20,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.ServerSt
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.ChatFormatting
-import net.minecraft.client.Minecraft
 import net.minecraft.resources.Identifier
 import net.minecraft.server.MinecraftServer
 import net.minecraft.world.level.storage.LevelResource
@@ -99,13 +98,13 @@ object ServerMain : ModInitializer {
     }
 
     override fun onInitialize() {
+        net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.clientboundConfiguration()
+            .register(RegistryView.TYPE, net.minecraft.network.codec.StreamCodec.unit(RegistryView.INSTANCE))
+        val client = FabricLoader.getInstance().environmentType == net.fabricmc.api.EnvType.CLIENT
         com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks.register()
 
         Runtime.getRuntime().addShutdownHook(Thread(Runnable { saveConfig() }))
 
-        ClientCommandRegistrationCallback.EVENT.register { dispatcher, registryAccess ->
-            LuaCommand.register(dispatcher, registryAccess)
-        }
         CommandRegistrationCallback.EVENT.register { dispatcher, registryAccess, _ ->
             com.nekiplay.neoscripts.server.features.commands.impl.LuaCommand.register(dispatcher, registryAccess)
         }
@@ -123,7 +122,7 @@ object ServerMain : ModInitializer {
 
         // Креативная вкладка "Neo Scripts" — создается ПОСЛЕ всех Autoload-скриптов,
         // чтобы иконка и displayItems сразу видели все зарегистрированные предметы.
-        DynamicCreativeTab.register()
+        if (client) DynamicCreativeTab.register()
 
         val classes = HashSet<Class<*>>()
 

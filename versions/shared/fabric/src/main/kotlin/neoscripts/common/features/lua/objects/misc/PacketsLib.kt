@@ -5,6 +5,7 @@ import com.nekiplay.neoscripts.ServerMain
 import com.nekiplay.neoscripts.common.mixins.entity.ServerPlayerAccessor
 import com.nekiplay.neoscripts.common.network.NeoLuaC2SPayload
 import com.nekiplay.neoscripts.common.network.NeoLuaS2CPayload
+import com.nekiplay.neoscripts.common.network.hasNeoScripts
 import com.nekiplay.neoscripts.common.network.NeoPacketSenders
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.server.level.ServerPlayer
@@ -170,20 +171,21 @@ class PacketsLib : LuaValue() {
             val json = luaToJson(data)
             val payload = NeoLuaS2CPayload(channel, json)
 
-            if (playerArg != null && !playerArg.isnil() && !playerArg.isstring()) {
+            if (playerArg != null) {
                 val serverPlayer = extractServerPlayer(playerArg)
-                if (serverPlayer != null) {
+                if (serverPlayer != null && hasNeoScripts(serverPlayer)) {
                     ServerPlayNetworking.send(serverPlayer, payload)
                     return TRUE
                 } else {
                     return FALSE
                 }
             } else {
-                // broadcast to all players
+                // broadcast to compatible players
                 val server = ServerMain.SERVER
                 if (server == null) return FALSE
                 var sent = false
                 for (p in server.playerList.players) {
+                    if (!hasNeoScripts(p)) continue
                     try {
                         ServerPlayNetworking.send(p, payload)
                         sent = true

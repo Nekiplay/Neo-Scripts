@@ -1,5 +1,7 @@
 package com.nekiplay.neoscripts
 
+import com.nekiplay.neoscripts.common.network.RegistryView
+
 import com.nekiplay.neoscripts.client.events.main.Callback
 import com.nekiplay.neoscripts.client.events.main.EventBus
 import com.nekiplay.neoscripts.client.features.commands.impl.LuaCommand
@@ -81,6 +83,8 @@ object ClientMain : ClientModInitializer {
     }
 
     override fun onInitializeClient() {
+        net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationNetworking
+            .registerGlobalReceiver(RegistryView.TYPE) { _, _ -> }
         neuDir = FabricLoader.getInstance().getConfigDir().resolve("neoscripts").toFile()
         neuDir!!.mkdirs()
         File(neuDir, "server-modules").mkdirs()

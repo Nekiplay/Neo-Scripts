@@ -15,6 +15,18 @@ import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.LevelReader
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.StairBlock
+import net.minecraft.world.level.block.SlabBlock
+import net.minecraft.world.level.block.FenceBlock
+import net.minecraft.world.level.block.DoorBlock
+import net.minecraft.world.level.block.TrapDoorBlock
+import net.minecraft.world.level.block.BarrelBlock
+import net.minecraft.world.level.block.CraftingTableBlock
+import net.minecraft.world.level.block.state.properties.BlockSetType
+import net.minecraft.world.level.Level
+import net.minecraft.world.inventory.CraftingMenu
+import net.minecraft.world.inventory.ContainerLevelAccess
+import net.minecraft.world.SimpleMenuProvider
+import net.minecraft.network.chat.Component
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.block.state.BlockState
@@ -32,10 +44,27 @@ import net.minecraft.world.phys.shapes.Shapes
 /** The slot is persisted in the chunk palette. Never allocate by join or declaration order. */
 object RuntimeBlocks {
     const val COUNT = 256
-    fun carrier(index: Int, stairs: Boolean = false) =
-        Identifier.parse(if (stairs) "neoscripts:runtime_stairs_$index" else "neoscripts:runtime_block_$index")
-    private val stairsBlocks = mutableListOf<Block>()
-    private val blocks = mutableListOf<Block>()
+    // Keep the original block and stair IDs and registration order for saved worlds.
+    enum class Kind(val vanilla: String, val fallback: Block, vararg val methods: String) {
+        BLOCK("stone", Blocks.STONE, "registerBlock"),
+        STAIRS("stone_stairs", Blocks.STONE_STAIRS, "registerStairs", "registerStair"),
+        SLAB("stone_slab", Blocks.STONE_SLAB, "registerSlab"),
+        FENCE("oak_fence", Blocks.OAK_FENCE, "registerFence"),
+        DOOR("oak_door", Blocks.OAK_DOOR, "registerDoor"),
+        TRAPDOOR("oak_trapdoor", Blocks.OAK_TRAPDOOR, "registerTrapdoor", "registerTrapDoor"),
+        CONTAINER("barrel", Blocks.BARREL, "registerContainer", "registerContainerBlock", "registerChest",
+            "registerBlockWithContainer", "registerBlockEntity"),
+        WORKSTATION("crafting_table", Blocks.CRAFTING_TABLE, "registerWorkstation", "registerWorkbench",
+            "registerCraftingTable", "registerWorkStation");
+
+        val prefix = "runtime_${name.lowercase()}_"
+    }
+
+    fun carrier(index: Int, kind: Kind) = Identifier.fromNamespaceAndPath("neoscripts", kind.prefix + index)
+    private val blocks by lazy { Kind.entries.associateWith { mutableListOf<Block>() } }
+    private val kinds = java.util.IdentityHashMap<Block, Kind>()
+    @JvmStatic fun kind(block: Block): Kind? = kinds[block]
+
     val fields = setOf("slot", "facing", "stairs", "hardness", "collision", "noCollision", "resistance", "friction",
         "sound", "instabreak", "shape", "hitbox", "collisionShape", "speedFactor", "jumpFactor")
     data class Settings(val index: Int, val model: Identifier, val hardness: Float, val collision: Boolean,
@@ -45,16 +74,19 @@ object RuntimeBlocks {
                         val resistance: Float, val friction: Float, val sound: SoundType,
                         // #endif
                         val shape: VoxelShape, val collisionShape: VoxelShape, val speed: Float, val jump: Float,
-                        val facing: Placement, val stairs: Boolean) {
+                        val facing: Placement, val kind: Kind) {
         internal val geometry = OrientedShapes(facing, shape, collisionShape)
     }
 
-    fun parse(t: LuaTable, stairMethod: Boolean = false): Settings {
-        val stairs = stairMethod || t.get("stairs").optboolean(false)
+    fun parse(t: LuaTable, method: String): Settings {
+        val requested = Kind.entries.first { method in it.methods }
+        val stairs = t.get("stairs").optboolean(false)
+        require(!stairs || requested == Kind.BLOCK || requested == Kind.STAIRS) { "Conflicting block types" }
+        val kind = if (stairs) Kind.STAIRS else requested
         val facing = Placement.parse(t.get("facing").optjstring("fixed"))
-        if (stairs) {
+        if (kind != Kind.BLOCK) {
             require(facing == Placement.FIXED && listOf("shape", "hitbox", "collisionShape").all { t.get(it).isnil() }) {
-                "Stairs determine facing, hitbox and collision from placement and neighbors"
+                "Special blocks determine facing, hitbox and collision from placement and neighbors"
             }
         }
         val index = t.get("slot").checkint()
@@ -65,7 +97,7 @@ object RuntimeBlocks {
             return value
         }
         val hardness = if (t.get("instabreak").optboolean(false)) 0f else number("hardness", 1.5, Float.MAX_VALUE)
-        val model = Identifier.parse(t.get("model").optjstring("minecraft:block/stone"))
+        val model = Identifier.parse(t.get("model").optjstring("minecraft:block/${kind.vanilla}"))
         require(model.namespace == "minecraft" && model.path.matches(Regex("block/[a-z0-9_/-]+"))) {
             "Expected minecraft:block/<model>"
         }
@@ -84,7 +116,7 @@ object RuntimeBlocks {
         val shape = hitbox ?: shared ?: collider ?: Shapes.block()
         val collisionShape = if (collision) collider ?: shared ?: shape else Shapes.empty()
         return Settings(index, model, hardness, collision, number("resistance", 1.5, Float.MAX_VALUE),
-            number("friction", 0.6, 1f), type, shape, collisionShape, number("speedFactor", 1.0, 4f), number("jumpFactor", 1.0, 4f), facing, stairs)
+            number("friction", 0.6, 1f), type, shape, collisionShape, number("speedFactor", 1.0, 4f), number("jumpFactor", 1.0, 4f), facing, kind)
     }
 
     private fun readShape(settings: LuaTable, key: String): VoxelShape? {
@@ -118,13 +150,23 @@ object RuntimeBlocks {
     }
 
     fun register() {
-        for (stairs in listOf(false, true)) for (index in 0 until COUNT) {
-            val id = carrier(index, stairs)
+        for (kind in Kind.entries) for (index in 0 until COUNT) {
+            val id = carrier(index, kind)
             val key = ResourceKey.create(Registries.BLOCK, id)
             val props = BlockBehaviour.Properties.of().setId(key).dynamicShape().noOcclusion().strength(1.5f)
-            val block: Block = if (stairs) StairCarrier(props, index) else Carrier(props, index)
+            val block: Block = when (kind) {
+                Kind.BLOCK -> Carrier(props, index)
+                Kind.STAIRS -> StairCarrier(props, index)
+                Kind.SLAB -> SlabCarrier(props, index)
+                Kind.FENCE -> FenceCarrier(props, index)
+                Kind.DOOR -> DoorCarrier(props, index)
+                Kind.TRAPDOOR -> TrapdoorCarrier(props, index)
+                Kind.CONTAINER -> ContainerCarrier(props, index)
+                Kind.WORKSTATION -> WorkstationCarrier(props, index)
+            }
             Registry.register(BuiltInRegistries.BLOCK, key, block)
-            (if (stairs) stairsBlocks else blocks).add(block)
+            blocks.getValue(kind).add(block)
+            kinds[block] = kind
             val itemKey = ResourceKey.create(Registries.ITEM, id)
             val item = object : BlockItem(block, Item.Properties().setId(itemKey)) {
                 override fun getPlacementState(context: BlockPlaceContext): BlockState? {
@@ -139,7 +181,7 @@ object RuntimeBlocks {
 
     private interface Slot {
         val index: Int
-        val entry get() = RuntimeItems.bySlot(index)?.takeIf { it.block?.stairs == (this is StairCarrier) }
+        val entry get() = RuntimeItems.bySlot(index)?.takeIf { it.block?.kind == kind(this as Block) }
         val settings get() = entry?.block
     }
 
@@ -148,7 +190,30 @@ object RuntimeBlocks {
     fun definition(state: BlockState): RuntimeItems.Definition? = (state.block as? Slot)?.entry
 
     @JvmStatic fun state(id: String): BlockState? = RuntimeItems.block(id)?.let {
-        (if (it.stairs) stairsBlocks else blocks)[it.index].defaultBlockState()
+        blocks.getValue(it.kind)[it.index].defaultBlockState()
+    }
+
+    private class SlabCarrier(props: BlockBehaviour.Properties, override val index: Int) :
+        SlabBlock(props), Slot
+    private class DoorCarrier(props: BlockBehaviour.Properties, override val index: Int) :
+        DoorBlock(BlockSetType.OAK, props), Slot
+    private class TrapdoorCarrier(props: BlockBehaviour.Properties, override val index: Int) :
+        TrapDoorBlock(BlockSetType.OAK, props), Slot
+    private class FenceCarrier(props: BlockBehaviour.Properties, override val index: Int) :
+        FenceBlock(props), Slot
+    private class ContainerCarrier(props: BlockBehaviour.Properties, override val index: Int) :
+        BarrelBlock(props), Slot
+    private class WorkstationCarrier(props: BlockBehaviour.Properties, override val index: Int) :
+        CraftingTableBlock(props), Slot {
+        override fun getMenuProvider(state: BlockState, level: Level, pos: BlockPos): SimpleMenuProvider {
+            val access = ContainerLevelAccess.create(level, pos)
+            return SimpleMenuProvider({ id, inventory, _ ->
+                object : CraftingMenu(id, inventory, access) {
+                    override fun stillValid(player: Player) =
+                        stillValid(access, player, this@WorkstationCarrier)
+                }
+            }, Component.literal(entry?.name ?: "Crafting"))
+        }
     }
 
     private class Carrier(properties: BlockBehaviour.Properties, override val index: Int) : OrientedBlock(properties), Slot {

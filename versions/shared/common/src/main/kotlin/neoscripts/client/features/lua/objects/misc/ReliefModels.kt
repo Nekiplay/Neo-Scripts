@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.client.features.lua.ServerAssets
 import com.nekiplay.neoscripts.common.features.lua.RuntimeItems
 import com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks
+import com.google.gson.JsonParser
+import com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks.Kind
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
@@ -33,11 +35,56 @@ internal object ReliefModels {
             """{"model":{"type":"minecraft:model","model":"$model"}}""".toByteArray()
     }
 
+    private fun vanilla(path: String): String {
+        val id = Identifier.fromNamespaceAndPath("minecraft", "$path.json")
+        // #if MC_26_2
+        val pack = Minecraft.getInstance().vanillaPackResources
+        // #else
+        //| val pack = Minecraft.getInstance().vanillaPackResources.fullResources()
+        // #endif
+        return requireNotNull(pack.getResource(PackType.CLIENT_RESOURCES, id)) { "Missing vanilla template $id" }
+            .get().bufferedReader().use { it.readText() }
+    }
+
+    // Reuse Minecraft's multipart connections, rotations, hinges and open/closed variants.
+    private fun specialBlock(files: MutableMap<Identifier, ByteArray>, def: RuntimeItems.Definition) {
+        val block = requireNotNull(def.block)
+        val template = if (def.texture == null) block.model.path.removePrefix("block/") else block.kind.vanilla
+        require(template.matches(Regex("[a-z0-9_-]+"))) { "Expected vanilla block name" }
+        val state = vanilla("blockstates/$template")
+        val item = vanilla("items/$template")
+        val models = mutableMapOf<String, String>()
+        fun convert(json: String): ByteArray {
+            if (def.texture == null) return json.toByteArray()
+            val pattern = Regex(""""minecraft:((?:block|item)/[a-z0-9_]+)"""")
+            return pattern.replace(json) { match ->
+                val source = match.groupValues[1]
+                models.getOrPut(source) {
+                    val model = JsonParser.parseString(vanilla("models/$source")).asJsonObject
+                    val textures = model.getAsJsonObject("textures")
+                    for (key in textures.keySet().toList()) textures.addProperty(key, "neoscripts:block/${def.model.path}")
+                    val target = "block/${def.model.path}/$source"
+                    files[Identifier.parse("neoscripts:models/$target.json")] = model.toString().toByteArray()
+                    "\"neoscripts:$target\""
+                }
+            }.toByteArray()
+        }
+        files[Identifier.parse("neoscripts:blockstates/${def.base.path}.json")] = convert(state)
+        val itemBytes = convert(item)
+        files[Identifier.parse("neoscripts:items/${def.base.path}.json")] = itemBytes
+        files[Identifier.parse("neoscripts:items/${def.model.path}.json")] = itemBytes
+    }
+
     private val fallback by lazy {
         mutableMapOf<Identifier, ByteArray>().apply {
-            for (index in 0 until RuntimeBlocks.COUNT) {
-                blockFiles(this, RuntimeBlocks.carrier(index).path, "minecraft:block/stone")
-                blockFiles(this, RuntimeBlocks.carrier(index, true).path, "minecraft:block/stone_stairs")
+            for (kind in Kind.entries) {
+                val state = vanilla("blockstates/${kind.vanilla}").toByteArray()
+                val item = vanilla("items/${kind.vanilla}").toByteArray()
+                for (index in 0 until RuntimeBlocks.COUNT) {
+                    val path = RuntimeBlocks.carrier(index, kind).path
+                    put(Identifier.parse("neoscripts:blockstates/$path.json"), state)
+                    put(Identifier.parse("neoscripts:items/$path.json"), item)
+                }
             }
         }
     }
@@ -56,7 +103,11 @@ internal object ReliefModels {
                         """{"parent":"minecraft:block/cube_all","textures":{"all":"$sprite"}}""".toByteArray()
                     sprite
                 }
-                val stairs = def.block.stairs
+                if (def.block.kind != Kind.BLOCK && def.block.kind != Kind.STAIRS) {
+                    specialBlock(files, def)
+                    continue
+                }
+                val stairs = def.block.kind == Kind.STAIRS
                 val placed = if (stairs && def.texture != null) {
                     for (suffix in listOf("", "_inner", "_outer")) {
                         val parent = if (suffix.isEmpty()) "stairs" else suffix.drop(1) + "_stairs"

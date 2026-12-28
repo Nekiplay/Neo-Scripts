@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonArray
 import com.nekiplay.neoscripts.common.features.lua.Books
 import com.nekiplay.neoscripts.common.network.NeoLuaS2CPayload
+import com.nekiplay.neoscripts.common.network.hasNeoScripts
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket
 import net.minecraft.server.level.ServerPlayer
@@ -19,9 +20,6 @@ import org.luaj.vm2.*
 import java.util.WeakHashMap
 
 object ServerBooks {
-    private fun supportsEditor(player: ServerPlayer) =
-        net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(player, NeoLuaS2CPayload.TYPE)
-
     private class Prompt(val owner: LuaServerScript, val id: Int, val tag: LuaValue, val expires: Long,
                          val slot: Int = -1, val previous: Int = -1)
     private val pending = WeakHashMap<ServerPlayer, Prompt>()
@@ -116,7 +114,7 @@ object ServerBooks {
         val encoded = json.toString()
         if (encoded.toByteArray().size > Books.LIMIT) throw LuaError("Book prompt exceeds 30000 bytes")
         pending[player]?.let { finish(player, it) }
-        if (forceVanilla || !supportsEditor(player))
+        if (forceVanilla || !hasNeoScripts(player))
             return vanilla(owner, player, id, list.map { it.asString }, tag)
         val payload = NeoLuaS2CPayload(Books.CHANNEL, encoded)
         net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, payload)

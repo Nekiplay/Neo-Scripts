@@ -130,6 +130,7 @@ object ServerMain {
     }
 
     fun registerStartupContent() {
+        val client = NeoPlatform.isClient
         com.nekiplay.neoscripts.common.features.lua.RuntimeBlocks.register()
         val autostartDir = NeoPlatform.gameDir.resolve(MOD_ID).resolve("autostart")
         Files.createDirectories(autostartDir)
@@ -143,7 +144,7 @@ object ServerMain {
 
             // Креативная вкладка "Neo Scripts" — создается ПОСЛЕ всех Autoload-скриптов,
             // чтобы иконка и displayItems сразу видели все зарегистрированные предметы.
-            DynamicCreativeTab.register()
+            if (client) DynamicCreativeTab.register()
         }
     }
 

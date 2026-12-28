@@ -19,6 +19,12 @@ local scripts = {
         assert(content.registerStairs("minigame:steps", {
             slot = 11, model = "minecraft:block/oak_stairs", sound = "wood"
         }))
+        content.registerSlab("minigame:slab", {slot = 12, texture = "logo.png"})
+        content.registerFence("minigame:fence", {slot = 13, texture = "logo.png"})
+        content.registerDoor("minigame:door", {slot = 14, texture = "logo.png"})
+        content.registerTrapdoor("minigame:trapdoor", {slot = 15, texture = "logo.png"})
+        content.registerContainer("minigame:container", {slot = 16, texture = "logo.png"})
+        content.registerWorkstation("minigame:workstation", {slot = 17, texture = "logo.png"})
     ]] }
 }
 
@@ -33,6 +39,9 @@ onClientScriptStatus(function(e)
     if e.status ~= "accepted" then return end
     e.player.giveItem("minigame:logo", 4)
     e.player.giveItem("minigame:ice", 4)
+    for _, kind in ipairs({"slab", "fence", "door", "trapdoor", "container", "workstation"}) do
+        e.player.giveItem("minigame:" .. kind, 2)
+    end
 end)
 
 registerUseBlockCallback(function(e)

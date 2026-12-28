@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.server.features.lua.objects
 
+import com.nekiplay.neoscripts.common.network.hasNeoScripts
 import com.nekiplay.neoscripts.common.features.lua.bossBar
 import com.nekiplay.neoscripts.common.features.lua.textArg
 
@@ -77,6 +78,9 @@ class LuaServer(val server: MinecraftServer?, private val owner: LuaServerScript
             "banPlayer", "ban" -> PlayerAction("ban")
             "unbanPlayer", "unban" -> PlayerAction("unban")
             "isBanned" -> PlayerAction("isBanned")
+            "hasNeoScripts" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
+                valueOf(onlinePlayer(args.arg1())?.let(::hasNeoScripts) == true)
+            }
             "requestClientScript", "requestClientScripts" -> com.nekiplay.neoscripts.common.features.lua.luaFn { args ->
                 val player = onlinePlayer(args.arg1()) ?: return@luaFn NIL
                 com.nekiplay.neoscripts.server.features.lua.ScriptRequests.send(

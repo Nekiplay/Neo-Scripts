@@ -5,6 +5,27 @@
 	<a href="https://github.com/Nekiplay/Hypixel-Cry/stargazers"><img src="https://badgen.net/github/stars/Nekiplay/Hypixel-Cry" alt="GitHub stars"/></a><br/>
 </div>
 
+## Optional client installation
+
+Players with and without Neo Scripts can share a dedicated server. No JVM flag or mode file is needed. Use the current connection's Lua channel to choose a client feature or a vanilla fallback.
+
+```lua
+local server = require("server")
+local packets = require("packets")
+
+local function showWelcome(player)
+    if server.hasNeoScripts(player) then
+        packets.sendToClient(player, "welcome", "Welcome!")
+    else
+        server.openBook(player, "Welcome!")
+    end
+end
+```
+
+`server.hasNeoScripts(player)` accepts a player entity, name or UUID. It returns false for offline players and while the channel is unavailable. Negotiation can finish several ticks after join, so check again when using the feature. Channel support is not proof of client identity.
+
+Send common scripts with `server.requestClientScripts` and wait for `accepted` before giving the player custom items. See `examples/server/common_blocks.lua`. Players without the mod see the corresponding vanilla shapes, including stone, stone stairs, slabs, fences, doors, trapdoors, barrels and crafting tables. Server physics still apply, so custom shapes and movement can differ from client predictions. This fallback covers Neo Scripts runtime slots only. Other mods and custom registry entries added by startup scripts may still require matching client content.
+
 # Building Neo Scripts
 
 Use JDK 25. Run `./gradlew build` or `.\gradlew.bat build` on Windows.
