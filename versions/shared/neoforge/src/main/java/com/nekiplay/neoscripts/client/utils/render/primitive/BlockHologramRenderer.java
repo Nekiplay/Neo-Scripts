@@ -15,6 +15,16 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.RandomSource;
 import org.joml.Matrix4f;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.AddressMode;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.nekiplay.neoscripts.client.utils.render.Renderer;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.RenderPipelines;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,6 +41,26 @@ public final class BlockHologramRenderer implements PrimitiveRenderer<BlockHolog
     protected BlockHologramRenderer(SubmitNodeCollector submitNodeCollector, BlockColors blockColors) {
         this.submitNodeCollector = submitNodeCollector;
         this.blockColors = blockColors;
+    }
+
+    // Shaded holograms need an owned vertex range for the depth replay.
+    void submitShaded(BlockHologramRenderState state, CameraRenderState cameraState) {
+        var pose = MatrixHelper.toStack(new Matrix4f().translate(
+                (float) (state.pos().getX() - cameraState.pos.x()),
+                (float) (state.pos().getY() - cameraState.pos.y()),
+                (float) (state.pos().getZ() - cameraState.pos.z())));
+        @SuppressWarnings("deprecation")
+        // #if MC_26_4
+        //| GpuTextureView blocksAtlasTexture = MINECRAFT.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
+        // #else
+        GpuTextureView blocksAtlasTexture = MINECRAFT.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+        // #endif
+        GpuSampler sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.NEAREST, true);
+        VertexConsumer buffer = Renderer.getBuffer(RenderPipelines.TRANSLUCENT_BLOCK, TextureSetup.singleTextureWithLightmap(blocksAtlasTexture, sampler), state.alpha());
+        var model = MINECRAFT.getModelManager().getBlockStateModelSet().get(state.state());
+        var renderer = new net.minecraft.client.renderer.block.ModelBlockRenderer(false, false, blockColors);
+        renderer.tesselateBlock((x, y, z, quad, instance) -> buffer.putBakedQuad(pose.last(), quad, instance),
+                0, 0, 0, MINECRAFT.level, state.pos(), state.state(), model, state.state().getSeed(state.pos()));
     }
 
     @Override

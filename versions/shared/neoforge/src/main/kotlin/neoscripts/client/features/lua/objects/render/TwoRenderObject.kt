@@ -1,11 +1,10 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.render
 
+import net.minecraft.world.entity.LivingEntity
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.ClientMain.mcSafe as mc
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
-import com.nekiplay.neoscripts.client.sugar.isItem
-import com.nekiplay.neoscripts.client.sugar.toItem
 import net.minecraft.client.DeltaTracker
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -64,7 +63,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
     }
 
     private val functions: Map<LuaValue, LuaValue> by lazy {
-        hashMapOf(
+        MaskShaders.drawings(hashMapOf(
             LuaValue.valueOf("getWindowScale") to GetWindowScaleFunction(),
             LuaValue.valueOf("getTextWidth") to GetTextWidthFunction(),
             LuaValue.valueOf("renderText") to RenderTextFunction(),
@@ -78,8 +77,20 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             LuaValue.valueOf("renderRing") to RenderArcFunction(ArcShape.RING),
             LuaValue.valueOf("renderSector") to RenderArcFunction(ArcShape.SECTOR),
             LuaValue.valueOf("renderArcStroke") to RenderArcFunction(ArcShape.STROKE),
+            LuaValue.valueOf("renderInventoryShader") to MaskShaders.Inventory(script),
             LuaValue.valueOf("renderItemStack") to RenderItemStackFunction()
-        ) + drawFunctions(false, ::drawPath)
+        ) + drawFunctions(false, ::drawPath), false, { script.serverAssets }) { next -> shapeEffect.also { shapeEffect = next } }
+    }
+
+    private var shapeEffect: com.nekiplay.neoscripts.client.utils.render.LuaPostEffects.MaskEffect? = null
+
+    private fun horizontalLine(ctx: GuiGraphicsExtractor, left: Int, right: Int, y: Int, color: Int) {
+        fill(ctx, minOf(left, right), y, maxOf(left, right) + 1, y + 1, color)
+    }
+
+    private fun fill(ctx: GuiGraphicsExtractor, x: Int, y: Int, right: Int, bottom: Int, color: Int) {
+        shapeEffect?.quad(ctx.pose(), x, y, right, bottom, color, null, 0f, 0f, 1f, 1f)
+        ctx.fill(x, y, right, bottom, color)
     }
 
     private fun drawPath(path: DrawPath): Boolean {
@@ -155,6 +166,17 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
 
             val textRenderer: Font? = mc.font
             if (textRenderer != null) {
+                if (!args.arg(10).isnil()) {
+                    try {
+                        val effect = MaskShaders.text(args.arg(10), text, script.serverAssets)
+                        if (effect != null && text.isNotEmpty()) {
+                            com.nekiplay.neoscripts.client.utils.render.LuaPostEffects.guiText(
+                                effect, textRenderer, text, ctx.pose(), x, y, scale, color, shadow)
+                        }
+                    } catch (e: Exception) {
+                        return varargsOf(FALSE, valueOf(e.message ?: "Text shader failed"))
+                    }
+                }
                 if (scale != 1.0f) {
                     ctx.pose().pushMatrix()
                     ctx.pose().translate(x.toFloat(), y.toFloat())
@@ -190,6 +212,9 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             try {
                 val identifier = loadTexture(path)
                 if (identifier != null) {
+                    shapeEffect?.quad(ctx.pose(), x, y, x + width, y + height, -1, identifier,
+                        u.toFloat() / regionWidth, v.toFloat() / regionHeight,
+                        (u + width).toFloat() / regionWidth, (v + height).toFloat() / regionHeight)
                     ctx.blit(
                         RenderPipelines.GUI_TEXTURED, identifier,
                         x, y,
@@ -288,15 +313,15 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
         val thickness = width.coerceAtLeast(1)
         val half = thickness / 2
         if (x1 == x2 && y1 == y2) {
-            context.fill(x1 - half, y1 - half, x1 + half + 1, y1 + half + 1, color)
+            fill(context, x1 - half, y1 - half, x1 + half + 1, y1 + half + 1, color)
             return
         }
         if (y1 == y2) {
-            context.fill(minOf(x1, x2), y1 - half, maxOf(x1, x2) + 1, y1 - half + thickness, color)
+            fill(context, minOf(x1, x2), y1 - half, maxOf(x1, x2) + 1, y1 - half + thickness, color)
             return
         }
         if (x1 == x2) {
-            context.fill(x1 - half, minOf(y1, y2), x1 - half + thickness, maxOf(y1, y2) + 1, color)
+            fill(context, x1 - half, minOf(y1, y2), x1 - half + thickness, maxOf(y1, y2) + 1, color)
             return
         }
 
@@ -311,7 +336,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             pose.rotate(atan2(dy, dx).toFloat())
             pose.translate(-0.5f, -thickness * 0.5f)
             pose.scale(length + 1f, thickness.toFloat())
-            context.fill(0, 0, 1, 1, color)
+            fill(context, 0, 0, 1, 1, color)
         } finally {
             pose.popMatrix()
         }
@@ -373,7 +398,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
                 (green and 0xFF shl 8) or (blue and 0xFF)
             for (dy in -radius..radius) {
                 val half = sqrt((radius.toDouble() * radius - dy.toDouble() * dy).coerceAtLeast(0.0)).toInt()
-                ctx.horizontalLine(cx - half, cx + half, cy + dy, color)
+                horizontalLine(ctx, cx - half, cx + half, cy + dy, color)
             }
             return TRUE
         }
@@ -409,11 +434,11 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
                     val half = sqrt((outer * outer - dy * dy).toDouble()).toInt()
                     val hole = inner * inner - dy * dy
                     if (hole <= 0) {
-                        ctx.horizontalLine(cx - half, cx + half, cy + dy, color)
+                        horizontalLine(ctx, cx - half, cx + half, cy + dy, color)
                     } else {
                         val edge = kotlin.math.ceil(sqrt(hole.toDouble())).toInt()
-                        ctx.horizontalLine(cx - half, cx - edge, cy + dy, color)
-                        ctx.horizontalLine(cx + edge, cx + half, cy + dy, color)
+                        horizontalLine(ctx, cx - half, cx - edge, cy + dy, color)
+                        horizontalLine(ctx, cx + edge, cx + half, cy + dy, color)
                     }
                 }
                 return TRUE
@@ -456,7 +481,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             while (i + 1 < intersections.size) {
                 val left = kotlin.math.ceil(intersections[i]).toInt()
                 val right = kotlin.math.floor(intersections[i + 1]).toInt()
-                if (right >= left) context.horizontalLine(left, right, y, color)
+                if (right >= left) horizontalLine(context, left, right, y, color)
                 i += 2
             }
         }
@@ -480,7 +505,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
                     (green and 0xFF shl 8) or
                     (blue and 0xFF)
 
-            ctx.fill(x, y, x + width, y + height, color)
+            fill(ctx, x, y, x + width, y + height, color)
             return TRUE
         }
     }
@@ -503,30 +528,39 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
 
     private inner class RenderItemStackFunction : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            val ctx = context ?: return NIL
-
             if (args.narg() < 3) return NIL
-
-            val x = args.optint(1, 0)
-            val y = args.optint(2, 0)
-            val itemStackArg = args.arg(3)
+            val item = args.arg(3)
+            val stack = if (item is LuaItemStack) item.stack else item.touserdata() as? ItemStack ?: return NIL
+            if (stack.isEmpty) return FALSE
             val scale = args.optdouble(4, 1.0).toFloat()
-
-            val itemStack = if (itemStackArg.isItem()) itemStackArg.toItem() else null
-
-            if (itemStack != null) {
-                if (scale != 1.0f) {
-                    ctx.pose().pushMatrix()
-                    ctx.pose().translate(x.toFloat(), y.toFloat())
-                    ctx.pose().scale(scale, scale)
-                    ctx.fakeItem(itemStack, 0, 0)
-                    ctx.pose().popMatrix()
-                } else {
-                    ctx.fakeItem(itemStack, x, y)
-                }
-                return TRUE
+            if (!scale.isFinite() || scale <= 0f) return FALSE
+            val owner = args.arg(5).touserdata() as? LivingEntity
+            val decorations = args.optboolean(6, false)
+            val effect = try {
+                MaskShaders.prepare(args.arg(7), stack, script.serverAssets)
+            } catch (e: Exception) {
+                return varargsOf(FALSE, valueOf(e.message ?: "Item shader failed"))
             }
-            return NIL
+            val pose = gui.pose()
+            pose.pushMatrix()
+            try {
+                pose.translate(args.checkdouble(1).toFloat(), args.checkdouble(2).toFloat())
+                pose.scale(scale, scale)
+                // Keep the original stack and holder for component- and use-dependent models.
+                if (owner != null) {
+                    gui.item(owner, stack, 0, 0, 0)
+                } else {
+                    gui.fakeItem(stack, 0, 0)
+                }
+                if (effect != null) {
+                    com.nekiplay.neoscripts.client.utils.render.LuaPostEffects.guiItem(
+                        effect, pose.m20(), pose.m21(), pose.m00())
+                }
+                if (decorations) gui.itemDecorations(mc.font, stack, 0, 0)
+            } finally {
+                pose.popMatrix()
+            }
+            return TRUE
         }
     }
 
@@ -576,7 +610,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
                     if (i + 1 < intersections.size) {
                         val ix1 = intersections[i]
                         val ix2 = intersections[i + 1]
-                        context.horizontalLine(ix1, ix2, y, color)
+                        horizontalLine(context, ix1, ix2, y, color)
                     }
                 }
             }

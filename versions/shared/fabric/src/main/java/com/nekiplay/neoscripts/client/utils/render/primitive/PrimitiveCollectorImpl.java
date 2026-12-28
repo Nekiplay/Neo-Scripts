@@ -17,6 +17,7 @@ import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.client.renderer.v1.render.AltModelBlockRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.state.BeaconRenderState;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -57,6 +58,20 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
     private @Nullable List<FilledCircleRenderState> filledCircleStates = null;
     private @Nullable List<SphereRenderState> sphereStates = null;
     private @Nullable List<OutlinedCircleRenderState> outlinedCircleStates = null;
+    private LuaPostEffects.MaskEffect effect;
+    private final java.util.IdentityHashMap<Object, LuaPostEffects.MaskEffect> effects = new java.util.IdentityHashMap<>();
+
+    public LuaPostEffects.MaskEffect swapEffect(LuaPostEffects.MaskEffect next) {
+        var old = effect;
+        effect = next;
+        return old;
+    }
+
+    private <T> T tagged(T state) {
+        if (effect != null) effects.put(state, effect);
+        return state;
+    }
+
     private boolean frozen = false;
 
     public PrimitiveCollectorImpl(LevelRenderState worldState, Frustum frustum) {
@@ -116,7 +131,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         FilledBoxRenderState state = new FilledBoxRenderState(minX, minY, minZ, maxX, maxY, maxZ, colourComponents, alpha, throughWalls);
-        this.filledBoxStates.add(state);
+        this.filledBoxStates.add(tagged(state));
     }
 
     private void submitBeaconBeam(BlockPos pos, float[] colourComponents) {
@@ -170,7 +185,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         OutlinedBoxRenderState state = new OutlinedBoxRenderState(minX, minY, minZ, maxX, maxY, maxZ, colourComponents, alpha, lineWidth, throughWalls);
-        this.outlinedBoxStates.add(state);
+        this.outlinedBoxStates.add(tagged(state));
     }
 
     @Override
@@ -182,7 +197,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         LinesRenderState state = new LinesRenderState(points, colourComponents, alpha, lineWidth, throughWalls);
-        this.linesStates.add(state);
+        this.linesStates.add(tagged(state));
     }
 
     @Override
@@ -194,7 +209,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         CursorLineRenderState state = new CursorLineRenderState(point, colourComponents, alpha, lineWidth);
-        this.cursorLineStates.add(state);
+        this.cursorLineStates.add(tagged(state));
     }
 
     @Override
@@ -206,7 +221,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         QuadRenderState state = new QuadRenderState(points, colourComponents, alpha, throughWalls);
-        this.quadStates.add(state);
+        this.quadStates.add(tagged(state));
     }
 
     @Override
@@ -218,7 +233,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         TexturedQuadRenderState state = new TexturedQuadRenderState(pos, width, height, textureWidth, textureHeight, renderOffset, texture, shaderColour, alpha, throughWalls, rotation);
-        this.texturedQuadStates.add(state);
+        this.texturedQuadStates.add(tagged(state));
     }
 
     @Override
@@ -234,7 +249,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         BlockHologramRenderState renderState = new BlockHologramRenderState(pos, state, alpha);
-        this.blockHologramStates.add(renderState);
+        this.blockHologramStates.add(tagged(renderState));
     }
 
     @Override
@@ -259,19 +274,19 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         float xOffset = -textRenderer.width(text) / 2f;
         Font.PreparedText glyphs = textRenderer.prepareText(text, xOffset, yOffset, color, false, false, 0);
 
-        submitTextPrepared(glyphs, pos, scale, yOffset, throughWalls, null);
+        submitTextPrepared(glyphs, pos, scale, yOffset, throughWalls, null, null);
     }
 
     @Override
-    public void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls, org.joml.Quaternionf rotation) {
+    public void submitTextPrepared(Font.PreparedText glyphs, Vec3 pos, float scale, float yOffset, boolean throughWalls, org.joml.Quaternionf rotation, LuaPostEffects.MaskEffect effect) {
         ensureNotFrozen();
 
         if (this.textStates == null) {
             this.textStates = new ArrayList<>();
         }
 
-        TextRenderState state = new TextRenderState(glyphs, pos, scale * 0.025f, yOffset, throughWalls, rotation);
-        this.textStates.add(state);
+        TextRenderState state = new TextRenderState(glyphs, pos, scale * 0.025f, yOffset, throughWalls, rotation, effect);
+        this.textStates.add(tagged(state));
     }
 
     @Override
@@ -283,7 +298,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         CylinderRenderState state = new CylinderRenderState(centre, radius, height, segments, colour, throughWalls);
-        this.cylinderStates.add(state);
+        this.cylinderStates.add(tagged(state));
     }
 
     @Override
@@ -295,7 +310,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         FilledCircleRenderState state = new FilledCircleRenderState(centre, radius, segments, colour, throughWalls);
-        this.filledCircleStates.add(state);
+        this.filledCircleStates.add(tagged(state));
     }
 
     @Override
@@ -307,7 +322,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         SphereRenderState state = new SphereRenderState(centre, radius, segments, rings, colour, throughWalls);
-        this.sphereStates.add(state);
+        this.sphereStates.add(tagged(state));
     }
 
     @Override
@@ -319,7 +334,7 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
         }
 
         OutlinedCircleRenderState state = new OutlinedCircleRenderState(centre, radius, thickness, segments, colour, throughWalls);
-        this.outlinedCircleStates.add(state);
+        this.outlinedCircleStates.add(tagged(state));
     }
 
     public void endCollection() {
@@ -355,37 +370,37 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
 
         if (this.filledBoxStates != null) {
             for (FilledBoxRenderState state : this.filledBoxStates) {
-                FilledBoxRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(FilledBoxRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
         if (this.outlinedBoxStates != null) {
             for (OutlinedBoxRenderState state : this.outlinedBoxStates) {
-                OutlinedBoxRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(OutlinedBoxRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
         if (this.linesStates != null) {
             for (LinesRenderState state : this.linesStates) {
-                LinesRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(LinesRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
         if (this.cursorLineStates != null) {
             for (CursorLineRenderState state : this.cursorLineStates) {
-                CursorLineRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(CursorLineRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
         if (this.quadStates != null) {
             for (QuadRenderState state : this.quadStates) {
-                QuadRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(QuadRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
         if (this.texturedQuadStates != null) {
             for (TexturedQuadRenderState state : this.texturedQuadStates) {
-                TexturedQuadRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(TexturedQuadRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
@@ -394,37 +409,37 @@ public final class PrimitiveCollectorImpl implements PrimitiveCollector {
             BlockHologramRenderer hologramRenderer = new BlockHologramRenderer(altModelBlockRenderer);
 
             for (BlockHologramRenderState state : this.blockHologramStates) {
-                hologramRenderer.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(hologramRenderer, state, cameraState, effects.get(state));
             }
         }
 
         if (this.textStates != null) {
             for (TextRenderState state : this.textStates) {
-                TextPrimitiveRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(TextPrimitiveRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
         if (this.cylinderStates != null) {
             for (CylinderRenderState state : this.cylinderStates) {
-                CylinderRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(CylinderRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
         if (this.filledCircleStates != null) {
             for (FilledCircleRenderState state : this.filledCircleStates) {
-                FilledCircleRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(FilledCircleRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
         if (this.sphereStates != null) {
             for (SphereRenderState state : this.sphereStates) {
-                SphereRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(SphereRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
 
         if (this.outlinedCircleStates != null) {
             for (OutlinedCircleRenderState state : this.outlinedCircleStates) {
-                OutlinedCircleRenderer.INSTANCE.submitPrimitives(state, cameraState);
+                com.nekiplay.neoscripts.client.utils.render.Renderer.submit(OutlinedCircleRenderer.INSTANCE, state, cameraState, effects.get(state));
             }
         }
     }

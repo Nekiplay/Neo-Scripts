@@ -39,6 +39,11 @@ public final class TextPrimitiveRenderer implements PrimitiveRenderer<TextRender
                 .rotate(state.rotation() != null ? state.rotation() : cameraState.orientation)
                 .scale(state.scale(), -state.scale(), state.scale());
 
+        if (state.effect() != null) {
+            com.nekiplay.neoscripts.client.utils.render.LuaPostEffects.worldText(
+                    state.effect(), state.glyphs(), positionMatrix, cameraState.viewRotationMatrix, state.throughWalls());
+        }
+
         state.glyphs().visit(new Font.GlyphVisitor() {
             @Override
             public void acceptGlyph(TextRenderable.Styled glyph) {

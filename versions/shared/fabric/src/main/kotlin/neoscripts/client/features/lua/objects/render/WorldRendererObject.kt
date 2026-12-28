@@ -123,7 +123,7 @@ void main() {
     }
 
     private val functions: Map<LuaValue, LuaValue> by lazy {
-        hashMapOf(
+        MaskShaders.drawings(hashMapOf(
             LuaValue.valueOf("renderShader") to object : VarArgFunction() {
                 override fun invoke(args: Varargs): Varargs {
                     val first = if (args.arg1() === this@WorldRendererObject) 2 else 1
@@ -301,7 +301,7 @@ void main() {
             LuaValue.valueOf("renderImage") to RenderImageFunction(),
             LuaValue.valueOf("renderQuad") to SubmitQuadFunction(),
             LuaValue.valueOf("renderHologramBlock") to RenderHologramBlockFunction()
-        ) + drawFunctions(true, ::drawPath)
+        ) + drawFunctions(true, ::drawPath), true, { requestAssets }) { context?.swapEffect(it) }
     }
 
     // Evaluate Lua during extraction. The equipment layers submit these same render-state stacks.
@@ -499,7 +499,7 @@ void main() {
             val (blockPos, blockState) = parseBlockPosWithBlockState(args.arg(1), args.arg(2), args.arg(3), args.arg(4))
                 ?: return NIL
 
-            val alpha = args.arg(5).checkdouble()
+            val alpha = args.optdouble(if (args.arg1().isBlockPos() && args.narg() < 5) 3 else 5, 1.0)
             context.submitBlockHologram(blockPos, blockState, alpha.toFloat())
             return TRUE
         }
@@ -680,6 +680,11 @@ void main() {
             val seconds = System.nanoTime() / 1e9
             val spin = (seconds * speed % 360).toFloat()
             val rotation = worldRotation(args, i + 4)
+            val effect = try {
+                MaskShaders.prepare(args.arg(i + 7), stack, requestAssets)
+            } catch (e: Exception) {
+                return varargsOf(FALSE, valueOf(e.message ?: "Item shader failed"))
+            }
             val height = pos.y + bob * kotlin.math.sin(seconds * Math.PI)
             val state = ItemStackRenderState()
             mc.itemModelResolver.updateForTopItem(state, stack, ItemDisplayContext.FIXED, mc.level, null, 0)
@@ -695,7 +700,7 @@ void main() {
                 //| if (rotation != null) pose.rotate(rotation)
                 // #endif
                 pose.scale(scale, scale, scale)
-                model.submit(pose, queue, 0xF000F0, OverlayTexture.NO_OVERLAY, 0)
+                LuaPostEffects.submitWorldItem(effect, model, pose, queue, level.cameraRenderState.viewRotationMatrix)
             }
             return TRUE
         }
@@ -729,6 +734,11 @@ void main() {
 
             val throughWalls = args.optboolean(offset + 5, true)
 
+            val effect = try {
+                MaskShaders.text(args.arg(offset + 9), text, requestAssets)
+            } catch (e: Exception) {
+                return varargsOf(FALSE, valueOf(e.message ?: "Text shader failed"))
+            }
             val glyphs = getOrPrepareGlyphs(text, color)
 
             context.submitTextPrepared(
@@ -737,7 +747,7 @@ void main() {
                 scale,
                 0.5f,
                 throughWalls,
-                worldRotation(args, offset + 6)
+                worldRotation(args, offset + 6), effect
             )
             return TRUE
         }

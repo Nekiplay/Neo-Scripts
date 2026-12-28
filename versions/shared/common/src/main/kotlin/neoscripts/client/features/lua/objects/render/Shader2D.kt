@@ -2,6 +2,12 @@ package com.nekiplay.neoscripts.client.features.lua.objects.render
 
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.nekiplay.neoscripts.client.utils.render.LuaPostEffects
+import com.nekiplay.neoscripts.client.features.lua.ServerAssets
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
+import com.nekiplay.neoscripts.common.mixins.gui.ContainerBounds
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.entity.HumanoidArm
 import imgui.ImGui
 import net.minecraft.client.Minecraft
 import org.luaj.vm2.LuaValue
@@ -13,7 +19,6 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
 
     companion object {
         private val reportedShaderErrors = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-        private val shaderSamplerName = Regex("[A-Za-z_][A-Za-z0-9_]*")
         private val shaderTargets2D = setOf("2d", "ui", "imgui", "hud")
     }
 
@@ -37,9 +42,9 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
 
             val source = request?.rawget("source") ?: input
             val resolved = script.serverAssets?.shaderSource(source) ?: source
-            val images = shaderImages(field("textures"))
-            val params = shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w"))
-            val color = shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a"))
+            val images = MaskShaders.shaderImages(field("textures"), script.serverAssets)
+            val params = MaskShaders.shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w"))
+            val color = MaskShaders.shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a"))
             if (mode == Mode.IMGUI) {
                 LuaPostEffects.use2D(resolved, images, params, color)
                 return TRUE
@@ -94,8 +99,112 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
             )
         }
     }
+}
 
-    private fun shaderVec4(value: LuaValue, default: Float, keys: List<String>): FloatArray {
+internal object MaskShaders {
+    private val shaderSamplerName = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
+    fun prepare(input: LuaValue, stack: ItemStack, assets: ServerAssets?, slot: Int? = null): LuaPostEffects.MaskEffect? {
+        return prepareMask(input, assets) { condition ->
+            val item = LuaItemStack(stack.copy())
+            if (slot == null) condition.call(item) else condition.call(item, LuaValue.valueOf(slot))
+        }
+    }
+
+    fun text(input: LuaValue, text: String, assets: ServerAssets?) =
+        prepareMask(input, assets) { it.call(LuaValue.valueOf(text)) }
+
+    private val sourceFields = listOf("source", "fragment", "frag", "fs", "fsh", "pixel", "compute", "comp", "cs", "csh")
+
+    fun drawings(functions: Map<LuaValue, LuaValue>, world: Boolean, assets: () -> ServerAssets?,
+                 swap: (LuaPostEffects.MaskEffect?) -> LuaPostEffects.MaskEffect?) =
+        functions.mapValues { (key, function) ->
+            val name = key.tojstring()
+            if (!name.startsWith("render") || name in setOf("renderShader", "renderInventoryShader", "renderItemStack", "renderText")) function
+            else object : VarArgFunction() {
+                override fun invoke(args: Varargs): Varargs {
+                    val n = args.narg()
+                    val last = args.arg(n.coerceAtLeast(1))
+                    val hasShader = n > 1 && when {
+                        last.istable() -> sourceFields.any { !last.rawget(it).isnil() }
+                        else -> last.type() == TSTRING && !last.isnumber()
+                    }
+                    if (!hasShader) return function.invoke(args)
+                    val effect = try {
+                        prepareMask(last, assets()) { it.call(key) }
+                    } catch (e: Exception) {
+                        return varargsOf(FALSE, valueOf(e.message ?: "Drawing shader failed"))
+                    }
+                    val plain = varargsOf(Array(n - 1) { args.arg(it + 1) })
+                    val previous = swap(effect)
+                    try {
+                        val result = function.invoke(plain)
+                        if (!world && effect != null) LuaPostEffects.guiShape(effect)
+                        return result
+                    } finally {
+                        swap(previous)
+                    }
+                }
+            }
+        }
+
+    private fun prepareMask(input: LuaValue, assets: ServerAssets?,
+                                   select: (LuaValue) -> LuaValue): LuaPostEffects.MaskEffect? {
+        if (input.isnil()) return null
+        fun field(name: String) = if (input.istable()) input.rawget(name) else LuaValue.NIL
+        val condition = field("condition")
+        if (!condition.isnil() && !select(condition.checkfunction()).toboolean()) return null
+        val source = field("source").takeUnless { it.isnil() } ?: input
+        fun size(name: String, default: Double) = field(name).optdouble(default).toFloat().also {
+            require(it.isFinite() && it >= 0) { "Expected a non-negative finite $name" }
+        }
+        val prepass = field("prepass")
+        val resolvedPrepass = if (prepass.isnil()) prepass else assets?.shaderSource(prepass) ?: prepass
+        return LuaPostEffects.maskEffect(assets?.shaderSource(source) ?: source,
+            shaderImages(field("textures"), assets),
+            shaderVec4(field("params"), 0f, listOf("x", "y", "z", "w")),
+            shaderVec4(field("color"), 1f, listOf("r", "g", "b", "a")),
+            size("radius", 0.0), size("margin", 32.0), field("under").optboolean(false), resolvedPrepass)
+    }
+
+    class Inventory(private val script: LuaClientScript) : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val mc = Minecraft.getInstance()
+            val screen = mc.gui.screen() as? AbstractContainerScreen<*>
+            return try {
+                val input = args.checkvalue(1)
+                mc.player?.let { player ->
+                    val center = mc.window.guiScaledWidth / 2
+                    val y = mc.window.guiScaledHeight - 19
+                    fun hotbar(stack: ItemStack, index: Int, x: Int) {
+                        if (stack.isEmpty) return
+                        val effect = prepare(input, stack, script.serverAssets, index) ?: return
+                        LuaPostEffects.hotbarItem(effect, x, y)
+                    }
+                    // Hud.extractItemHotbar positions before the pickup animation.
+                    for (i in 0..8) hotbar(player.inventory.getItem(i), i, center - 88 + 20 * i)
+                    hotbar(player.offhandItem, 40, center + if (player.mainArm == HumanoidArm.RIGHT) -117 else 101)
+                }
+                if (screen == null) return TRUE
+                val carried = screen.menu.carried
+                if (!carried.isEmpty) {
+                    prepare(input, carried, script.serverAssets, -1)?.let { LuaPostEffects.carriedItem(it) }
+                }
+                val bounds = screen as? ContainerBounds ?: return TRUE
+                for (slot in screen.menu.slots) {
+                    if (!slot.isActive || !slot.hasItem()) continue
+                    val effect = prepare(input, slot.item, script.serverAssets, slot.index) ?: continue
+                    LuaPostEffects.guiItem(effect, (bounds.`neoscripts$getLeft`() + slot.x).toFloat(),
+                        (bounds.`neoscripts$getTop`() + slot.y).toFloat(), 1f)
+                }
+                TRUE
+            } catch (e: Exception) {
+                varargsOf(FALSE, valueOf(e.message ?: "Inventory shader failed"))
+            }
+        }
+    }
+
+    fun shaderVec4(value: LuaValue, default: Float, keys: List<String>): FloatArray {
         val result = floatArrayOf(default, default, default, default)
         if (value.isnil()) return result
         val table = value.checktable()
@@ -116,7 +225,7 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
         return result
     }
 
-    private fun shaderImages(value: LuaValue): Map<String, String> {
+    fun shaderImages(value: LuaValue, assets: ServerAssets?): Map<String, String> {
         if (value.isnil()) return emptyMap()
         val table = value.checktable()
         val keys = table.keys()
@@ -128,7 +237,7 @@ internal class Shader2D(private val script: LuaClientScript, private val mode: M
                 "Invalid or reserved sampler: $name"
             }
             val path = table.rawget(key).checkjstring()
-            name to (script.serverAssets?.shaderImage(path) ?: path)
+            name to (assets?.shaderImage(path) ?: path)
         }
     }
 }

@@ -44,6 +44,7 @@ public class GameRendererMixin {
 
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V", shift = At.Shift.AFTER))
     private void neo$afterGui(CallbackInfo ci) {
+        LuaPostEffects.drawGuiItems(false);
         LuaPostEffects.drawHudShaders(((GameRenderer) (Object) this).mainRenderTarget(), false);
     }
 
