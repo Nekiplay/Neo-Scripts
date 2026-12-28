@@ -57,10 +57,9 @@ object DynamicContentResourcePack : PackResources {
      * поэтому предметы, зарегистрированные до загрузки ресурсов, подхватятся.
      */
     val repositorySource: RepositorySource = RepositorySource { consumer ->
-        // This resource source is shared by the dedicated server PackRepository.
-        // ReliefModels links Minecraft.client.Minecraft and must only be offered in a client JVM.
+        // The dynamic pack also supplies server data. Only relief models require a client.
+        consumer.accept(createPack())
         if (com.nekiplay.neoscripts.common.util.NeoPlatform.isClient) {
-            consumer.accept(createPack())
             consumer.accept(ReliefModels.createPack())
         }
     }
