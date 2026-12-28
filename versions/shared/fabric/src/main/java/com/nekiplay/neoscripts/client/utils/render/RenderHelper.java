@@ -28,6 +28,7 @@ import com.nekiplay.neoscripts.client.utils.render.primitive.PrimitiveCollectorI
 import org.jetbrains.annotations.Nullable;
 
 public class RenderHelper {
+    static final boolean DRAWS_AFTER_LEVEL = false;
     private static final Minecraft CLIENT = Minecraft.getInstance();
     private static PrimitiveCollectorImpl collector;
 

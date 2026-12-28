@@ -123,7 +123,7 @@ void main() {
     }
 
     private val functions: Map<LuaValue, LuaValue> by lazy {
-        hashMapOf(
+        MaskShaders.drawings(hashMapOf(
             LuaValue.valueOf("renderShader") to object : VarArgFunction() {
                 override fun invoke(args: Varargs): Varargs {
                     val first = if (args.arg1() === this@WorldRendererObject) 2 else 1
@@ -301,7 +301,7 @@ void main() {
             LuaValue.valueOf("renderImage") to RenderImageFunction(),
             LuaValue.valueOf("renderQuad") to SubmitQuadFunction(),
             LuaValue.valueOf("renderHologramBlock") to RenderHologramBlockFunction()
-        ) + drawFunctions(true, ::drawPath)
+        ) + drawFunctions(true, ::drawPath), true, { requestAssets }) { context?.swapEffect(it) }
     }
 
     // Evaluate Lua during extraction. The equipment layers submit these same render-state stacks.
@@ -499,7 +499,7 @@ void main() {
             val (blockPos, blockState) = parseBlockPosWithBlockState(args.arg(1), args.arg(2), args.arg(3), args.arg(4))
                 ?: return NIL
 
-            val alpha = args.arg(5).checkdouble()
+            val alpha = args.optdouble(if (args.arg1().isBlockPos() && args.narg() < 5) 3 else 5, 1.0)
             context.submitBlockHologram(blockPos, blockState, alpha.toFloat())
             return TRUE
         }
@@ -735,7 +735,7 @@ void main() {
             val throughWalls = args.optboolean(offset + 5, true)
 
             val effect = try {
-                MaskShaders.text(args.arg(offset + 9), text, requestAssets, world = true)
+                MaskShaders.text(args.arg(offset + 9), text, requestAssets)
             } catch (e: Exception) {
                 return varargsOf(FALSE, valueOf(e.message ?: "Text shader failed"))
             }

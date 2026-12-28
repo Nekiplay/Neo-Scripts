@@ -54,12 +54,52 @@ public class Renderer {
     }
 
     public static VertexConsumer getBuffer(RenderPipeline pipeline, TextureSetup textureSetup, float alphaMultiplier, int instanceCount, @Nullable UniformBinding uniform) {
-        if (previousDraw == null || pipeline != previousPipeline || !textureSetup.equals(previousTextureSetup) || alphaMultiplier != previousAlphaMultiplier || instanceCount != previousInstanceCount || !uniform.equals(previousUniform)) {
+        if (previousDraw == null || pipeline != previousPipeline || !textureSetup.equals(previousTextureSetup) || alphaMultiplier != previousAlphaMultiplier || instanceCount != previousInstanceCount || !Objects.equals(uniform, previousUniform)) {
             previousDraw = VERTEX_BUFFER.appendDraw(pipeline.getVertexFormatBinding(0), pipeline.getPrimitiveTopology());
             DRAWS.add(new Draw(previousDraw, pipeline, textureSetup, alphaMultiplier, instanceCount, uniform));
         }
 
         return VERTEX_BUFFER.getVertexBuilder(Objects.requireNonNull(previousDraw));
+    }
+
+    private static boolean pendingMasks;
+
+    // Keep the uploaded ranges alive until the post pass consumes them.
+    public static <T> void submit(com.nekiplay.neoscripts.client.utils.render.primitive.PrimitiveRenderer<T> renderer, T state,
+            net.minecraft.client.renderer.state.level.CameraRenderState camera, LuaPostEffects.MaskEffect effect) {
+        if (effect == null) {
+            renderer.submitPrimitives(state, camera);
+            return;
+        }
+        // Never merge adjacent draws across a shader boundary.
+        previousDraw = null;
+        int start = DRAWS.size();
+        try {
+            renderer.submitPrimitives(state, camera);
+        } finally {
+            previousDraw = null;
+        }
+        if (start == DRAWS.size()) return;
+        pendingMasks = true;
+        LuaPostEffects.worldShape(effect, camera.viewRotationMatrix, DRAWS.subList(start, DRAWS.size()));
+    }
+
+    static void releaseMasks() {
+        if (pendingMasks) {
+            pendingMasks = false;
+            VERTEX_BUFFER.endFrame();
+        }
+    }
+
+    static void drawMask(List<Draw> draws, RenderTarget target) {
+        try (var pass = createPass(target)) {
+            RenderSystem.bindDefaultUniforms(pass);
+            for (var draw : draws) {
+                var pipeline = LuaPostEffects.maskPipeline(draw.pipeline);
+                draw(new Draw(draw.draw, pipeline, draw.textureSetup, draw.alphaMultiplier,
+                        draw.instanceCount, draw.uniform), pass);
+            }
+        }
     }
 
     protected static void prepare() {
@@ -106,7 +146,7 @@ public class Renderer {
         ProfilerFiller profiler = Profiler.get();
         profiler.push("skyblockerRendererEndFrame");
         try {
-            VERTEX_BUFFER.endFrame();
+            if (!pendingMasks) VERTEX_BUFFER.endFrame();
         } finally {
             DRAWS.clear();
             profiler.pop();
@@ -123,7 +163,7 @@ public class Renderer {
                 // The caller owns the pass and will close it after the event.
                 drawAll(activePass);
             } else {
-                try (RenderPass pass = createPass()) {
+                try (RenderPass pass = createPass(CLIENT.gameRenderer.mainRenderTarget())) {
                     drawAll(pass);
                 }
             }
@@ -132,8 +172,7 @@ public class Renderer {
         }
     }
 
-    private static RenderPass createPass() {
-        RenderTarget mainRenderTarget = CLIENT.gameRenderer.mainRenderTarget();
+    private static RenderPass createPass(RenderTarget mainRenderTarget) {
         return RenderSystem.getDevice()
                 .createCommandEncoder()
                 .createRenderPass(
@@ -226,7 +265,7 @@ public class Renderer {
         VERTEX_BUFFER.close();
     }
 
-    private record Draw(StagedVertexBuffer.Draw draw, RenderPipeline pipeline, TextureSetup textureSetup, float alphaMultiplier, int instanceCount, @Nullable UniformBinding uniform) {}
+    record Draw(StagedVertexBuffer.Draw draw, RenderPipeline pipeline, TextureSetup textureSetup, float alphaMultiplier, int instanceCount, @Nullable UniformBinding uniform) {}
 
     public record UniformBinding(String name, GpuBuffer buffer) {}
 }

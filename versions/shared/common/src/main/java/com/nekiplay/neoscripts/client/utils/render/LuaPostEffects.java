@@ -188,11 +188,11 @@ public final class LuaPostEffects {
             return new Program(null, false, false, false, null, compute);
         }
         String target = key.target();
-        boolean text = target.equals("world_text") || target.equals("world_text_prepass");
-        boolean depth = target.equals("world") || text;
-        boolean params = text || target.equals("2d") || target.equals("2d_effect");
+        boolean mask = target.equals("draw_mask") || target.equals("draw_mask_prepass");
+        boolean depth = target.equals("world") || mask;
+        boolean params = mask || target.equals("2d") || target.equals("2d_effect");
         boolean scene = params || target.equals("held_composite");
-        boolean blend = target.equals("world_text") || target.equals("2d_effect") || target.equals("2d_blend");
+        boolean blend = target.equals("draw_mask") || target.equals("2d_effect") || target.equals("2d_blend");
         var id = Identifier.fromNamespaceAndPath("neoscripts", "post/lua_" + serial++);
         // #if MC_26_2
         var layout = BindGroupLayout.builder().withSampler("InSampler");
@@ -280,7 +280,7 @@ public final class LuaPostEffects {
             throw new IOException("Named textures require a graphics pass");
         if (WorldShaders.isSurface(stage) && key.stages().containsKey("compute"))
             throw new IOException("Surface shaders require a fragment stage");
-        if ((stage.equals("2d_effect") || stage.startsWith("world_text")) && key.stages().containsKey("compute"))
+        if ((stage.equals("2d_effect") || stage.startsWith("draw_mask")) && key.stages().containsKey("compute"))
             throw new IOException("Mask and rectangle effects require a graphics pass");
         String previousFailure = failedPrograms.get(key);
         if (previousFailure != null) throw new IOException(previousFailure);
@@ -366,7 +366,35 @@ public final class LuaPostEffects {
         private boolean hotbar, carried;
         private Matrix4f view;
         private TextMask text;
-        private Program textPrepass;
+        private List<Renderer.Draw> draws;
+        private List<GuiVertex> vertices;
+        private Identifier texture;
+
+        public void quad(org.joml.Matrix3x2fc pose, int x, int y, int right, int bottom, int color,
+                         Identifier image, float u, float v, float u1, float v1) {
+            texture = image;
+            vertex(pose, x, y, color, u, v);
+            vertex(pose, x, bottom, color, u, v1);
+            vertex(pose, right, bottom, color, u1, v1);
+            vertex(pose, right, y, color, u1, v);
+        }
+
+        private void vertex(org.joml.Matrix3x2fc pose, int px, int py, int color, float u, float v) {
+            float vx = pose.m00() * px + pose.m10() * py + pose.m20();
+            float vy = pose.m01() * px + pose.m11() * py + pose.m21();
+            if (vertices == null) {
+                vertices = new ArrayList<>();
+                x = vx;
+                y = vy;
+            }
+            float right = Math.max(x + width, vx), bottom = Math.max(y + height, vy);
+            x = Math.min(x, vx);
+            y = Math.min(y, vy);
+            width = right - x;
+            height = bottom - y;
+            vertices.add(new GuiVertex(vx, vy, color, u, v));
+        }
+        private Program prepass;
 
         private MaskEffect(UiEffect effect) {
             this.effect = effect;
@@ -382,27 +410,82 @@ public final class LuaPostEffects {
     private static final List<MaskEffect> guiItems = new ArrayList<>();
     private static final List<MaskEffect> worldItems = new ArrayList<>();
     private static MaskEffect capturing;
-    private static TextureTarget itemMask;
-    private static final String ATLAS_FRAGMENT = """
-            #version 330
-            uniform sampler2D InSampler;
-            layout(std140) uniform Shader2D { vec4 rect; vec4 uv; vec4 color; vec4 shape; };
-            out vec4 fragColor;
-            void main() {
-                vec2 p = (gl_FragCoord.xy - rect.xy) / rect.zw;
-                if (any(lessThan(p, vec2(0))) || any(greaterThanEqual(p, vec2(1)))) discard;
-                fragColor = texture(InSampler, mix(uv.xy, uv.zw, p));
-            }
-            """;
-
     public static MaskEffect maskEffect(LuaValue source, Map<String, String> images, float[] params,
                                         float[] color, float radius, float margin, boolean under,
-                                        boolean worldText, LuaValue prepass) throws IOException {
-        var pass = compile(worldText ? "world_text" : "2d_effect", source, images);
+                                        LuaValue prepass) throws IOException {
+        var pass = compile("draw_mask", source, images);
         var effect = new MaskEffect(new UiEffect(pass.program, pass.images, new float[4], radius, margin, params, color, under));
-        if (worldText && !prepass.isnil())
-            effect.textPrepass = compile("world_text_prepass", prepass, images).program;
+        if (!prepass.isnil())
+            effect.prepass = compile("draw_mask_prepass", prepass, images).program;
         return effect;
+    }
+
+    private record GuiVertex(float x, float y, int color, float u, float v) {}
+
+    public static void guiShape(MaskEffect effect) {
+        if (effect.vertices != null) guiItems.add(effect);
+    }
+
+    static void worldShape(MaskEffect effect, org.joml.Matrix4fc view, List<Renderer.Draw> draws) {
+        if (effect.draws == null) {
+            effect.draws = new ArrayList<>();
+            effect.view = new Matrix4f(view);
+            worldItems.add(effect);
+        }
+        effect.draws.addAll(draws);
+    }
+
+    private static final Map<RenderPipeline, RenderPipeline> maskPipelines = new IdentityHashMap<>();
+
+    // Even through-wall geometry must write depth in its own cleared mask.
+    static RenderPipeline maskPipeline(RenderPipeline original) {
+        return maskPipelines.computeIfAbsent(original, pipeline -> {
+            var format = pipeline.getVertexFormatBinding(0);
+            var snippet = pipeline == SkyblockerRenderPipelines.TEXTURE || pipeline == SkyblockerRenderPipelines.TEXTURE_THROUGH_WALLS ? RenderPipelines.GUI_TEXTURED_SNIPPET
+                    : pipeline.getPrimitiveTopology() == PrimitiveTopology.LINES ? RenderPipelines.LINES_SNIPPET
+                    : RenderPipelines.DEBUG_FILLED_SNIPPET;
+            if (pipeline == RenderPipelines.TRANSLUCENT_BLOCK) return pipeline;
+            return RenderPipeline.builder(snippet)
+                    .withLocation(Identifier.fromNamespaceAndPath("neoscripts", "mask/shape_" + serial++))
+                    .withVertexBinding(0, format)
+                    .withPrimitiveTopology(pipeline.getPrimitiveTopology())
+                    .withColorTargetState(ColorTargetState.DEFAULT)
+                    .withDepthStencilState(DepthStencilState.DEFAULT)
+                    .withCull(false).build();
+        });
+    }
+
+    private static void drawGuiShape(MaskEffect item) {
+        var pipeline = maskPipeline(SkyblockerRenderPipelines.TEXTURE);
+        try (var bytes = new ByteBufferBuilder(4096)) {
+            var out = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+            var slot = item.atlas;
+            if (slot != null) {
+                float x = item.x, y = item.y, r = x + item.width, b = y + item.height;
+                out.addVertex(x, y, 0).setUv(slot.u0(), slot.v0()).setColor(-1);
+                out.addVertex(x, b, 0).setUv(slot.u0(), slot.v1()).setColor(-1);
+                out.addVertex(r, b, 0).setUv(slot.u1(), slot.v1()).setColor(-1);
+                out.addVertex(r, y, 0).setUv(slot.u1(), slot.v0()).setColor(-1);
+            } else {
+                for (var vertex : item.vertices)
+                    out.addVertex(vertex.x, vertex.y, 0).setUv(vertex.u, vertex.v).setColor(vertex.color);
+            }
+            try (var mesh = out.build()) {
+                if (mesh == null) return;
+                try (var vertices = RenderSystem.getDevice().createBuffer(() -> "Lua GUI shape",
+                        GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer())) {
+                    var view = new Matrix4f().translation(0, 0, -6000);
+                    if (slot != null) {
+                        var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+                        drawMaskBuffer(vertices, mesh.drawState().indexCount(),
+                                TextureSetup.singleTexture(slot.textureView(), sampler), pipeline, view);
+                    } else {
+                        drawMaskBuffer(vertices, mesh.drawState().indexCount(),
+                                item.texture == null ? whiteTexture() : item.texture, pipeline, view);
+                    }
+                }
+            }
+        }
     }
 
     private record TextMask(Font.PreparedText glyphs, Matrix4f pose, boolean gui, boolean throughWalls) {}
@@ -547,7 +630,7 @@ public final class LuaPostEffects {
         float x = pose.m00() * state.x() + pose.m10() * state.y() + pose.m20();
         float y = pose.m01() * state.x() + pose.m11() * state.y() + pose.m21();
         for (var item : guiItems) {
-            if (item.text != null) continue;
+            if (item.text != null || item.vertices != null) continue;
             if (item.carried != (state == carriedState)) continue;
             if (item.hotbar || item.carried) {
                 if (item.carried || (item.atlas == null && state.x() == item.x && state.y() == item.y)) {
@@ -565,6 +648,12 @@ public final class LuaPostEffects {
     }
 
     private static final List<float[]> tooltipBounds = new ArrayList<>();
+
+    private static final List<float[]> countBounds = new ArrayList<>();
+
+    public static void itemCount(float x, float y, float width, float height) {
+        countBounds.add(new float[]{x, y, width, height});
+    }
 
     public static void tooltip(float x, float y, float width, float height) {
         tooltipBounds.add(new float[]{x, y, width, height});
@@ -589,13 +678,20 @@ public final class LuaPostEffects {
                     if (bounds != null) occluders.add(bounds);
                 }
             }
-            Program atlasProgram = null;
+            var itemOccluders = new ArrayList<>(occluders);
+            if (!under) {
+                for (var box : countBounds) {
+                    var bounds = clipRect(new float[]{box[0] * sx, main.height - (box[1] + box[3]) * sy,
+                            box[2] * sx, box[3] * sy}, 0, main);
+                    if (bounds != null) itemOccluders.add(bounds);
+                }
+            }
             boolean snapshot = false;
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             for (var item : guiItems) {
                 var slot = item.atlas;
                 var e = item.effect;
-                if ((slot == null && item.text == null) || e.under != under) continue;
+                if ((slot == null && item.text == null && item.vertices == null) || e.under != under) continue;
                 if (!snapshot) {
                     snapshotItems(main, encoder);
                     snapshot = true;
@@ -605,24 +701,21 @@ public final class LuaPostEffects {
                         item.width * sx, item.height * sy};
                 var effect = new UiEffect(e.program, e.images, rect, e.radius * unit,
                         e.margin * unit, e.params, e.color, under);
-                if (item.text != null) {
-                    clearSilhouette();
-                    drawTextMask(item.text);
-                    renderEffect(encoder, effect, silhouetteMask, main, scratch, occluders);
-                    continue;
+                clearSilhouette();
+                if (item.text != null) drawTextMask(item.text);
+                else drawGuiShape(item);
+                var exclusions = slot == null ? occluders : itemOccluders;
+                if (item.prepass == null) {
+                    renderEffect(encoder, effect, silhouetteMask, main, scratch, exclusions);
+                } else {
+                    heldIntermediate = ensureColorTarget(heldIntermediate, "Lua mask prepass", main.width, main.height);
+                    renderInto(encoder, item.prepass, silhouetteMask, heldIntermediate, scratch, e.images,
+                            uniformData(rect, effect.radius, e.params, e.color), true);
+                    renderEffect(encoder, effect, silhouetteMask, main, silhouetteMask, exclusions,
+                            heldIntermediate.getColorTextureView());
                 }
-                if (atlasProgram == null) {
-                    atlasProgram = compile("2d", LuaValue.valueOf(ATLAS_FRAGMENT), Map.of()).program;
-                    itemMask = ensureColorTarget(itemMask, "Lua item icon", main.width, main.height);
-                }
-                int[] clip = clipRect(rect, 0, main);
-                if (clip == null) continue;
-                float[] uv = {slot.u0(), slot.v1(), slot.u1(), slot.v0()};
-                renderInto(encoder, atlasProgram, itemMask, itemMask, scratch, Map.of(),
-                        uniformData(rect, 0, uv, e.color), true, clip, slot.textureView());
-                renderEffect(encoder, effect, itemMask, main, scratch, occluders);
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             com.mojang.logging.LogUtils.getLogger().error("GUI mask shader failed", e);
         }
     }
@@ -648,13 +741,13 @@ public final class LuaPostEffects {
         }
     }
 
-    private static void drawWorldItems(RenderTarget main) {
+    static void drawWorldItems(RenderTarget main) {
         if (worldItems.isEmpty()) return;
         try {
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             snapshotItems(main, encoder);
             for (var item : worldItems) {
-                if (item.text == null && item.layers.isEmpty() && item.meshes.isEmpty()) continue;
+                if (item.draws == null && item.text == null && item.layers.isEmpty() && item.meshes.isEmpty()) continue;
                 clearSilhouette();
                 // The level pass has popped the camera rotation. The pose already
                 // contains the camera-relative translation, so restore rotation only.
@@ -662,6 +755,11 @@ public final class LuaPostEffects {
                 modelView.pushMatrix();
                 try {
                     modelView.set(item.view);
+                    if (item.draws != null) {
+                        Renderer.applyViewOffsetZLayering(modelView);
+                        if (!throughWalls(item.draws.getFirst().pipeline())) silhouetteMask.copyDepthFrom(main);
+                        Renderer.drawMask(item.draws, silhouetteMask);
+                    }
                     if (item.text != null) {
                         // The copied depth already includes the label. Match the original
                         // draw's view offset so the glyphs pass the equal-depth test.
@@ -680,13 +778,13 @@ public final class LuaPostEffects {
                 var e = item.effect;
                 float[] rect = {0, 0, main.width, main.height};
                 var uniforms = uniformData(rect, e.radius, e.params, e.color);
-                if (item.textPrepass == null) {
+                if (item.prepass == null) {
                     renderInto(encoder, e.program, silhouetteMask, main, scratch, e.images, uniforms, false);
                 } else {
                     // Same two-pass contract as held_outline. Only swap the color
-                    // input so both passes keep the original glyph depth.
+                    // input so both passes keep the original mask depth.
                     heldIntermediate = ensureColorTarget(heldIntermediate, "Lua mask prepass", main.width, main.height);
-                    renderInto(encoder, item.textPrepass, silhouetteMask, heldIntermediate, scratch, e.images, uniforms, true);
+                    renderInto(encoder, item.prepass, silhouetteMask, heldIntermediate, scratch, e.images, uniforms, true);
                     renderInto(encoder, e.program, silhouetteMask, main, silhouetteMask, e.images,
                             uniforms, false, null, heldIntermediate.getColorTextureView());
                 }
@@ -698,7 +796,15 @@ public final class LuaPostEffects {
         }
     }
 
+    private static boolean throughWalls(RenderPipeline p) {
+        return p == SkyblockerRenderPipelines.LINES_THROUGH_WALLS || p == SkyblockerRenderPipelines.FILLED_THROUGH_WALLS
+                || p == SkyblockerRenderPipelines.QUADS_THROUGH_WALLS || p == SkyblockerRenderPipelines.TEXTURE_THROUGH_WALLS
+                || p == SkyblockerRenderPipelines.CYLINDER_THROUGH_WALLS || p == SkyblockerRenderPipelines.CIRCLE_THROUGH_WALLS
+                || p == SkyblockerRenderPipelines.CIRCLE_LINES_THROUGH_WALLS;
+    }
+
     private static void clearWorldItems() {
+        Renderer.releaseMasks();
         worldItems.forEach(MaskEffect::release);
         worldItems.clear();
     }
@@ -926,13 +1032,17 @@ public final class LuaPostEffects {
     }
 
     private static void drawMaskBuffer(GpuBuffer vertices, int count, Identifier textureId, RenderPipeline pipeline) {
+        drawMaskBuffer(vertices, count, textureId, pipeline, RenderSystem.getModelViewMatrixCopy());
+    }
+
+    private static void drawMaskBuffer(GpuBuffer vertices, int count, Identifier textureId, RenderPipeline pipeline, Matrix4f view) {
         var texture = Minecraft.getInstance().getTextureManager().getTexture(textureId);
         // #if MC_26_4
         //| var setup = TextureSetup.singleTexture(texture.textureView(), texture.sampler());
         // #else
         var setup = TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler());
         // #endif
-        drawMaskBuffer(vertices, count, setup, pipeline, RenderSystem.getModelViewMatrixCopy());
+        drawMaskBuffer(vertices, count, setup, pipeline, view);
     }
 
     private static void drawMaskBuffer(GpuBuffer vertices, int count, TextureSetup setup,
@@ -1038,6 +1148,7 @@ public final class LuaPostEffects {
 
     public static void clearHudShaders() {
         tooltipBounds.clear();
+        countBounds.clear();
         extractingCarried = false;
         carriedState = null;
         guiItems.clear();
@@ -1185,17 +1296,24 @@ public final class LuaPostEffects {
 
     private static void renderEffect(CommandEncoder encoder, UiEffect effect, RenderTarget base,
                                      RenderTarget composite, RenderTarget main, List<int[]> occluders) {
+        renderEffect(encoder, effect, base, composite, main, occluders, base.getColorTextureView());
+    }
+
+    private static void renderEffect(CommandEncoder encoder, UiEffect effect, RenderTarget base,
+                                     RenderTarget composite, RenderTarget main, List<int[]> occluders, GpuTextureView input) {
         int[] clip = clipRect(effect.rect, effect.margin, composite);
         if (clip == null) return;
         List<int[]> regions = List.of(clip);
         for (var box : occluders) {
+            if (box[0] >= clip[0] + clip[2] || box[1] >= clip[1] + clip[3]
+                    || box[0] + box[2] <= clip[0] || box[1] + box[3] <= clip[1]) continue;
             var visible = new ArrayList<int[]>();
             for (var region : regions) subtractTooltip(region, box, visible);
             regions = visible;
         }
         for (var region : regions) {
             renderInto(encoder, effect.program, base, composite, main, effect.images,
-                    uniformData(effect.rect, effect.radius, effect.params, effect.color), false, region);
+                    uniformData(effect.rect, effect.radius, effect.params, effect.color), false, region, input);
         }
     }
 
@@ -1243,7 +1361,8 @@ public final class LuaPostEffects {
             compositeSilhouette(blockProgram);
         }
         if (hasMask && outline != null) drawPass(outline, mask);
-        drawWorldItems(main);
+        // NeoForge 26.3+ uploads its vertices later in GameRenderer.AfterLevel.
+        if (!RenderHelper.DRAWS_AFTER_LEVEL) drawWorldItems(main);
     }
 
     private static void prepareScratch(int w, int h) {
@@ -1321,8 +1440,7 @@ public final class LuaPostEffects {
     public static void close() {
         clearHudShaders();
         clearWorldItems();
-        if (itemMask != null) itemMask.destroyBuffers();
-        itemMask = null;
+        maskPipelines.clear();
         if (scratch != null) scratch.destroyBuffers();
         scratch = null;
         if (silhouetteMask != null) silhouetteMask.destroyBuffers();

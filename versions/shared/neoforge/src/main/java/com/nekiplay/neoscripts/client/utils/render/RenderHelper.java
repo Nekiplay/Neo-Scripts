@@ -22,6 +22,11 @@ import com.nekiplay.neoscripts.client.utils.render.primitive.PrimitiveCollectorI
 import org.jetbrains.annotations.Nullable;
 
 public class RenderHelper {
+    // #if MC_26_2
+    static final boolean DRAWS_AFTER_LEVEL = false;
+    // #else
+    //| static final boolean DRAWS_AFTER_LEVEL = true;
+    // #endif
     private static final Minecraft CLIENT = Minecraft.getInstance();
     private static PrimitiveCollectorImpl collector;
 
@@ -86,6 +91,7 @@ public class RenderHelper {
         //| try {
         //|     modelView.mul(context.getModelViewMatrix());
         //|     Renderer.executeDraws();
+        //|     LuaPostEffects.drawWorldItems(CLIENT.gameRenderer.mainRenderTarget());
         //| } finally {
         //|     modelView.popMatrix();
         //|     profiler.pop();

@@ -106,6 +106,7 @@
     "gui.GuiItemShaderMixin",
     "gui.CarriedItemShaderMixin",
     "gui.GuiItemCaptureMixin",
+    "gui.ItemCountShaderMixin",
     "gui.TooltipShaderMixin",
     "gui.ScreenButtonsMixin",
     "gui.AbstractContainerScreenMixin",
