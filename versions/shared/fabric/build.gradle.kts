@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 plugins {
     id("net.fabricmc.fabric-loom") version "1.19.7"
     id("org.jetbrains.kotlin.jvm") version "2.4.0"
@@ -96,6 +98,16 @@ tasks {
 
     jar {
         dependsOn(shadowJar)
+        from("src/main/resources/neoscripts.classtweaker") {
+            duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        }
+        doLast {
+            ZipFile(archiveFile.get().asFile).use { zip ->
+                check((zip.getEntry("neoscripts.classtweaker")?.size ?: 0L) > 0L) {
+                    "Missing or empty neoscripts.classtweaker in Fabric JAR"
+                }
+            }
+        }
     }
 
     processResources {
