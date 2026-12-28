@@ -15,10 +15,6 @@ pluginManagement {
     }
 }
 
-plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
-}
-
 val loaders = if (providers.gradleProperty("neoforgeOnly").isPresent) listOf("neoforge")
               else listOf("fabric", "neoforge")
 for (mc in listOf("26.2", "26.3", "26.4")) {
