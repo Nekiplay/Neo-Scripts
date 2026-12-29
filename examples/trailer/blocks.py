@@ -133,14 +133,15 @@ def landscape(kind):
                     tree(
                         x, h + 1, z, 13 if R.random() < 0.22 else 6, R.choice([4, 5, 6])
                     )
-        if kind == "altar":
+        if kind in ("altar", "floor"):
             for x in range(-3, 4):
                 for z in range(-3, 4):
                     if abs(x) + abs(z) > 5:
                         continue
                     put(x, 0, z, 9)
                     put(x, 1, z, R.choice([8, 14, 8, 8]))
-            put(0, 2, 0, 8)
+            if kind == "altar":
+                put(0, 2, 0, 8)
             for x in [-2, 2]:
                 for z in [-2, 2]:
                     lights.append((x + 0.5, 2.58, z + 0.5, 1))

@@ -57,10 +57,11 @@ def draw(frag, **kw):
 
 def fb(w=W, h=H, depth=False, fmt="f2"):
     t = ctx.texture((w, h), 4, dtype=fmt)
-    return ctx.framebuffer([t], ctx.depth_renderbuffer((w, h)) if depth else None), t
+    return ctx.framebuffer([t], ctx.depth_texture((w, h)) if depth else None), t
 
 
 main, scene = fb(depth=True)
+main.depth_attachment.compare_func = ""
 ref, refl = fb(W // 2, H // 2, True)
 output, tex = fb(fmt="f1")
 
@@ -253,3 +254,39 @@ fps = 24
 def ease(t):
     t = min(1.0, max(0.0, t))
     return t * t * (3 - 2 * t)
+
+
+# fog.lua expects a reversed Z buffer. Convert this camera's projection to that convention.
+fog = g.sourceFor("mist")
+distance_pass, reverse_z = fb()
+
+
+def apply_fog(t):
+    distance_pass.use()
+    main.depth_attachment.use(0)
+    draw("""#version 330
+        uniform sampler2D camera;
+        in vec2 texCoord;
+        out vec4 c;
+        void main(){
+            float d=texture(camera,texCoord).r;
+            c=vec4((1.0005-d)/1.5,0,0,1);
+        }""")
+    effect.use()
+    scene.use(0)
+    reverse_z.use(1)
+    draw(fog, InSampler=0, DepthSampler=1)
+    main.use()
+    etex.use(0)
+    ctx.enable(gl.BLEND)
+    ctx.blend_func = gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA
+    draw(
+        """#version 330
+        uniform sampler2D mist;
+        uniform float amount;
+        in vec2 texCoord;
+        out vec4 c;
+        void main(){c=vec4(texture(mist,texCoord).rgb,amount);}""",
+        amount=ease((t - 37.45) / 1.05),
+    )
+    ctx.disable(gl.BLEND)

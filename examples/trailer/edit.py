@@ -5,6 +5,7 @@ from functools import lru_cache
 from PIL import Image, ImageDraw
 
 from engine import H, W, ease
+from feature import feature, fireworks, pizza_hud
 from items import center, hologram, hud
 from orbit import font, orbit
 
@@ -73,7 +74,7 @@ def wording(which):
 
 
 def titles(im, t):
-    for i, (a, b) in enumerate([(0, 3.54), (3.49, 5.94), (33, 36)]):
+    for i, (a, b) in enumerate([(0, 3.54), (3.49, 5.94), (57, 60)]):
         if not a <= t < b:
             continue
         opacity = fadeinout(t, a, b, 0.42 if i != 1 else 0.27)
@@ -88,6 +89,51 @@ def titles(im, t):
 
 
 snippets = [
+    (
+        28.08,
+        30.91,
+        "diamond_3d.lua",
+        'textures.relief("item",\n  "minecraft:diamond",\n  diamondDepth)',
+        40,
+        51,
+        21,
+    ),
+    (
+        37.15,
+        40.5,
+        "mist.lua",
+        'ctx.renderShader("world", {\n  source = fragment\n})',
+        45,
+        510,
+        22,
+    ),
+    (
+        41.35,
+        44.38,
+        "render_model.lua",
+        "ctx.renderModel(\n  anchor.x + 3, anchor.y + 1,\n  anchor.z, model, textures,\n  2.2, 75, 0, 0, false, outline\n)",
+        34,
+        395,
+        20,
+    ),
+    (
+        46.13,
+        49.34,
+        "pizza.lua",
+        'content.registerFood(\n  "neoscripts:pizza", pizza\n)',
+        40,
+        75,
+        22,
+    ),
+    (
+        53.03,
+        54.94,
+        "fireworks.lua",
+        "ctx.renderLine(ax,ay,az,\n  bx,by,bz,r,g,b,\n  math.floor(255*fade),3,false)",
+        40,
+        510,
+        20,
+    ),
     (
         6.32,
         9.78,
@@ -116,8 +162,8 @@ snippets = [
         23,
     ),
     (
-        28.02,
-        31.11,
+        32.02,
+        35.11,
         "hud_messages.lua",
         'player.title("Stage 2",\n  "Find the exit")',
         47,
@@ -166,9 +212,18 @@ def code(im, t):
                 col = "#ecf1ff"
                 if piece.startswith('"'):
                     col = "#ace6a4"
-                elif piece in ["local", "true"]:
+                elif piece in ["local", "true", "false"]:
                     col = "#ed9bff"
-                elif piece in ["require", "renderShader", "renderItemStack", "title"]:
+                elif piece in [
+                    "require",
+                    "renderShader",
+                    "renderItemStack",
+                    "relief",
+                    "renderModel",
+                    "renderLine",
+                    "registerFood",
+                    "title",
+                ]:
                     col = "#63dfff"
                 elif piece.isnumeric():
                     col = "#ffc17b"
@@ -188,18 +243,24 @@ def compose(im, t):
         im = orbit(im, t - 6)
     if 21 <= t < 28:
         im = hologram(im, t)
-    if 28 <= t < 33:
-        im = hud(im, t)
+    if 28 <= t < 32 or 41 <= t < 53:
+        im = feature(im, t)
+    if 46 <= t < 53:
+        im = pizza_hud(im, t)
+    if 53 <= t < 57:
+        im = fireworks(im, t)
+    if 32 <= t < 37:
+        im = hud(im, t - 4)
     im = titles(im, t)
     im = code(im, t)
-    for cut in (14, 21, 28):
+    for cut in (14, 21, 28, 32, 41, 46, 53):
         if abs(t - cut) < 0.15:
             im = Image.blend(
                 im,
                 Image.new("RGB", im.size, (193, 243, 255)),
                 0.51 * math.exp(-abs(t - cut) * 26),
             )
-    fade = fadeinout(t, 0, 36, 0.42)
+    fade = fadeinout(t, 0, 60, 0.42)
     if fade < 1:
         im = im.point(lambda i: round(i * fade))
     return im

@@ -6,6 +6,7 @@ import numpy as np
 
 from blocks import atlas, surfaces
 from engine import (
+    apply_fog,
     aurora,
     ctx,
     draw,
@@ -62,8 +63,52 @@ def vox(kind):
 
 
 def stage(t):
-    if t < 14 or t >= 33:
-        b = min(t, 14) if t < 33 else t - 30
+    if 28 <= t < 32:
+        u = (t - 28) / 4
+        a = -0.28 + 1.94 * u
+        d = 1.75 - 0.45 * u
+        return (
+            "floor",
+            (0.5 + sin(a) * d, 2.98 - 0.5 * u, 0.5 + cos(a) * d),
+            (0.5, 2.39, 0.5),
+            42.0,
+        )
+    if 37 <= t < 41:
+        u = t - 37
+        return "gate", (0.56, 3.64, -6.0 - 2.4 * u), (0.5, 3.94, -24.0), 70.0
+    if 41 <= t < 46:
+        u = (t - 41) / 5
+        a = -0.91 + 1.89 * u
+        return (
+            "altar",
+            (0.5 + 4.4 * sin(a), 4.6 - 0.82 * u, 0.5 + 4.4 * cos(a)),
+            (0.5, 4.14, 0.5),
+            45.0 - 6 * u,
+        )
+    if 46 <= t < 53:
+        u = t - 46
+        d = 3.28 - 1.42 * ease((u - 2.22) / 1.65) + 0.39 * ease((u - 5.8) / 1.2)
+        a = -0.46 + 0.098 * u
+        return (
+            "gate",
+            (0.5 + d * sin(a), 3.37 + 0.23 * ease((u - 2.0) / 1.7), 0.5 + d * cos(a)),
+            (
+                0.5 - 0.7 * (1 - ease((u - 2.65) / 1.36)),
+                3.08 + 0.36 * ease((u - 2.4) / 1.43),
+                0.5,
+            ),
+            47.0,
+        )
+    if 53 <= t < 57:
+        u = t - 53
+        return (
+            "lake",
+            (0.5, 6.65 + 0.42 * u, 10.8 - 0.6 * u),
+            (0.5, 14.4 + u * 0.44, -6),
+            64.0,
+        )
+    if t < 14 or t >= 57:
+        b = min(t, 14) if t < 33 else t - 54
         a = ease(b / 5.5)
         return (
             "lake",
@@ -91,7 +136,7 @@ def stage(t):
             (0.5, 3.72 + 0.35 * b, 0.5),
             61.0 - b * 10,
         )
-    b = (t - 28) / 5
+    b = (t - 32) / 5
     return (
         "gate",
         (0.5 + 0.037 * cos(46 * b), 3.62 + 0.044 * sin(b * 46), 9.0 - 15 * b),
@@ -109,7 +154,7 @@ def frame(t):
     randomtex.use(1)
     skytex.use(0)
     tiles.use(3)
-    day = float(kind in ("altar", "gate"))
+    day = float(kind in ("altar", "gate", "floor"))
     for flip, frame in [(-1, ref), (1, main)] if kind != "mine" else [(1, main)]:
         frame.use()
         frame.clear(0.065, 0.05, 0.144, 0)
@@ -129,8 +174,12 @@ def frame(t):
     ctx.blend_func = gl.ONE, gl.ONE
     points["vp"].value = mv
     points["t"].value = t
+    main.depth_mask = False
     motes(kind, tuple(lamps)).render(gl.POINTS)
+    main.depth_mask = True
     ctx.disable(gl.DEPTH_TEST | gl.BLEND)
     if kind == "mine":
         aurora(t)
+    if 37 <= t < 41:
+        apply_fog(t)
     return finish(t)

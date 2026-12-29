@@ -11,13 +11,18 @@ import urllib.request
 from pathlib import Path
 
 SCENES = {
-    "all": (0, 36),
+    "all": (0, 60),
     "sky": (0, 6),
     "orbit": (6, 14),
     "ore": (14, 21),
     "diamond": (21, 28),
-    "hud": (28, 33),
-    "end": (33, 36),
+    "floor": (28, 32),
+    "hud": (32, 37),
+    "fog": (37, 41),
+    "model": (41, 46),
+    "pizza": (46, 53),
+    "fireworks": (53, 57),
+    "end": (57, 60),
 }
 
 
@@ -50,7 +55,7 @@ def run():
     p.add_argument(
         "--background",
         type=Path,
-        help="Готовый фоновый видеоряд 36 с, 1280×720, 24 кадра/с",
+        help="Готовый фоновый видеоряд 60 с, 1280×720, 24 кадра/с",
     )
     p.add_argument(
         "--save-background",
@@ -149,7 +154,7 @@ def run():
                     "-preset",
                     "veryfast",
                     "-crf",
-                    "15",
+                    "17",
                     "-pix_fmt",
                     "yuv420p",
                     "-c:a",
