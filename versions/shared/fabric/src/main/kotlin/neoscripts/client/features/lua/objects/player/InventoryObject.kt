@@ -31,12 +31,14 @@ import org.luaj.vm2.lib.ZeroArgFunction
     }
 
     // Precomputed dynamic keys
+    private val hoveredSlotKey = LuaValue.valueOf("hoveredSlot")
     private val hoveredItemKey = LuaValue.valueOf("hoveredItem")
     private val carriedItemKey = LuaValue.valueOf("carriedItem")
     private val carriedItemStackKey = LuaValue.valueOf("carriedItemStack")
 
     override fun get(key: LuaValue): LuaValue {
         return when {
+            key == hoveredSlotKey -> GetHoveredSlot.call()
             key == hoveredItemKey -> GetHoveredItem.call()
             key == carriedItemKey || key == carriedItemStackKey -> {
                 val carriedStack = mc.player?.containerMenu?.carried
@@ -59,6 +61,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
             put(LuaValue.valueOf("isContainerOpened"), IsContainerScreenOpened())
             put(LuaValue.valueOf("isChatOpened"), IsChatOpened())
             put(LuaValue.valueOf("isAnvilOpened"), IsAnvilOpened())
+            put(LuaValue.valueOf("getHoveredSlot"), GetHoveredSlot)
             put(LuaValue.valueOf("getHoveredItem"), GetHoveredItem)
             put(LuaValue.valueOf("getContainerSlots"), GetContainerSlotsFunction())
             put(LuaValue.valueOf("getChestTitle"), GetChestTitleFunction())
