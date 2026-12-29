@@ -103,6 +103,7 @@
     "firmament.ModAnnouncerMixin",
     "gui.AbstractContainerMenuMixin",
     "gui.ContainerBounds",
+    "gui.AbstractContainerScreenAccessor",
     "gui.GuiItemShaderMixin",
     "gui.CarriedItemShaderMixin",
     "gui.GuiItemCaptureMixin",
