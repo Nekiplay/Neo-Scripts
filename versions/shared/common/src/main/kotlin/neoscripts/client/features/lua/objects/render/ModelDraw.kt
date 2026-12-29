@@ -1,6 +1,8 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.render
 
 import com.google.gson.JsonObject
+import com.mojang.blaze3d.platform.NativeImage
+import net.minecraft.client.renderer.texture.DynamicTexture
 import com.mojang.blaze3d.vertex.PoseStack
 import net.minecraft.client.model.geom.EntityModelSet
 import net.minecraft.client.model.geom.ModelLayerLocation
@@ -77,7 +79,9 @@ private object Models {
                 armorFaces(client.entityModels, id.path == "player_slim_armor", overrides)
             else -> {
                 val json = BlockModels.resolveJson(id, ::read, overrides) ?: error("Model not found: $name")
-                modelFaces(json)
+                if (!json.has("elements") && json.getAsJsonObject("textures").has("layer0"))
+                    generatedFaces(client, json.getAsJsonObject("textures"))
+                else modelFaces(json)
             }
         }
         require(faces.isNotEmpty()) { "Expected a model with elements and faces" }
@@ -94,6 +98,77 @@ private fun modelTexture(texture: String): Identifier {
     if (resource.namespace == "neoscripts" && resource.path.startsWith("texture_")) return resource
     val relative = resource.path.removePrefix("textures/").removeSuffix(".png")
     return resource.withPath("textures/$relative.png")
+}
+
+private fun generatedFaces(client: Minecraft, textures: JsonObject): List<ModelFace> = buildList {
+    var layer = 0
+    while (textures.has("layer$layer")) {
+        val texture = modelTexture(textures.get("layer$layer").asString)
+        val resource = client.resourceManager.getResource(texture).orElse(null)
+        fun append(image: NativeImage) {
+            // Animated item sheets use the first square frame.
+            val h = minOf(image.width, image.height)
+            addAll(spriteFaces(texture, image.width, h, image.height, layer) { x, y ->
+                image.getPixel(x, y) ushr 24 != 0
+            })
+        }
+        if (resource != null) {
+            resource.open().use { stream -> NativeImage.read(stream).use(::append) }
+        } else {
+            val dynamic = client.textureManager.getTexture(texture) as? DynamicTexture
+            append(dynamic?.pixels ?: error("Missing item texture $texture"))
+        }
+        layer++
+    }
+}
+
+// Extrude the sprite by one model pixel. Merge adjacent boundary pixels into strips.
+internal fun spriteFaces(texture: Identifier, width: Int, height: Int, sheetHeight: Int,
+                         layer: Int, opaque: (Int, Int) -> Boolean): List<ModelFace> = buildList {
+    val z = 1f / 32 + layer * 0.0001f
+    fun u(x: Int) = x.toFloat() / width
+    fun v(y: Int) = y.toFloat() / sheetHeight
+    fun point(x: Int, y: Int, depth: Float) = Vector3f(u(x) - .5f, .5f - y.toFloat() / height, depth)
+    fun quad(a: Vector3f, b: Vector3f, c: Vector3f, d: Vector3f, uv: FloatArray) {
+        add(ModelFace(texture, listOf(a, b, c, d), uv))
+    }
+    quad(point(0,0,z), point(0,height,z), point(width,height,z), point(width,0,z),
+        floatArrayOf(0f,0f,1f,v(height)))
+    quad(point(width,0,-z), point(width,height,-z), point(0,height,-z), point(0,0,-z),
+        floatArrayOf(1f,0f,0f,v(height)))
+    fun filled(x: Int, y: Int) = x in 0 until width && y in 0 until height && opaque(x, y)
+    for (side in listOf(-1, 1)) {
+        for (y in 0 until height) {
+            var start = -1
+            for (x in 0..width) {
+                if (filled(x,y) && !filled(x,y + side)) {
+                    if (start < 0) start = x
+                } else if (start >= 0) {
+                    val edge = if (side < 0) y else y + 1
+                    val depth = side * z
+                    quad(point(start,edge,depth), point(start,edge,-depth),
+                        point(x,edge,-depth), point(x,edge,depth),
+                        floatArrayOf(u(start),v(y),u(x),v(y+1)))
+                    start = -1
+                }
+            }
+        }
+        for (x in 0 until width) {
+            var start = -1
+            for (y in 0..height) {
+                if (filled(x,y) && !filled(x + side,y)) {
+                    if (start < 0) start = y
+                } else if (start >= 0) {
+                    val edge = if (side < 0) x else x + 1
+                    val depth = side * z
+                    quad(point(edge,start,depth), point(edge,y,depth),
+                        point(edge,y,-depth), point(edge,start,-depth),
+                        floatArrayOf(u(x),v(start),u(x+1),v(y)))
+                    start = -1
+                }
+            }
+        }
+    }
 }
 
 internal fun armorFaces(models: EntityModelSet, slim: Boolean, textures: Map<String, String>): List<ModelFace> = buildList {
