@@ -133,19 +133,6 @@ dependencies {
     jarJar("io.github.spair:imgui-java-natives-linux:$imguiVersion")
     jarJar("io.github.spair:imgui-java-natives-macos:$imguiVersion")
 
-    // Catboost
-    val catboostDep = "ai.catboost:catboost-prediction:${property("catboost_version")}"
-    jarJar(implementation(catboostDep)!!)
-
-    val catboostTransitive = "ai.catboost:catboost-common:${property("catboost_version")}"
-    jarJar(implementation(catboostTransitive)!!)
-
-    jarJar(implementation("ai.djl:api:0.36.0")!!)
-    jarJar(implementation("ai.djl:basicdataset:0.36.0")!!)
-
-    jarJar(implementation("ai.djl.pytorch:pytorch-engine:0.36.0")!!)
-    jarJar(implementation("ai.djl.pytorch:pytorch-native-cpu:2.7.1")!!)
-
     // Apache Commons Compress for archive handling
     val commonsCompressVersion = "1.27.1"
     jarJar(implementation("org.apache.commons:commons-compress:$commonsCompressVersion")!!)
@@ -154,10 +141,8 @@ dependencies {
     // Minecraft 26.4 supplies OSHI 7 FFM, which conflicts with the OSHI 6 classes.
     if (mc != "26.4") jarJar(implementation("com.github.oshi:oshi-core:6.9.0")!!)
 
-    // Optional integrations. The Fabric jars only provide loader-independent classes
-    // (Xaero's API, Baritone API), so they are safe to compile against on NeoForge.
+    // Xaero's API classes are loader-independent.
     compileOnly(rootProject.files("libs/xaerominimap-fabric-26.2-26.4.2.jar"))
-    compileOnly(rootProject.files("libs/baritone-api-fabric-1.11.1-17-g57758940.jar"))
 }
 
 tasks {

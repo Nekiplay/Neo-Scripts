@@ -23,9 +23,7 @@ import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.core.LuaVec
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.text.LuaComponent
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.text.LuaComponentBuilder
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Blocks
-import com.nekiplay.neoscripts.common.features.lua.objects.misc.CatboostLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Creator
-import com.nekiplay.neoscripts.common.features.lua.objects.misc.DJLLuaTrainer
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.EncodingLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Entities
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.FFILib
@@ -137,7 +135,6 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     private var tcpLib: TCPLib? = null
     private var udpLib: UDPLib? = null
     private var threadLib: ThreadLib? = null
-    private var djlLibrary: DJLLuaTrainer? = null
     private var ffi: FFILib? = null
     private var http: HttpClientLib? = null
 
@@ -688,12 +685,6 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
                 if (ffi == null) ffi = FFILib()
                 ffi!!
             }
-            "djl", -> {
-                if (djlLibrary == null)
-                    djlLibrary = DJLLuaTrainer(manager)
-                djlLibrary!!
-                //scriptGlobals.get("djl")
-            }
             "storage" -> com.nekiplay.neoscripts.common.features.lua.ScriptStorage.open(
                 (server ?: return null).getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("neoscripts/data"), scriptName)
             "json" -> {
@@ -721,9 +712,6 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             }
             "archive" -> {
                 ArchiveLib()
-            }
-            "catboost" -> {
-                CatboostLib()
             }
             "text_builder", "textbuilder", "text-builder",
             "component_builder", "componentbuilder", "component-builder" -> {
