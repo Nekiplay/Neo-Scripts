@@ -1,0 +1,5 @@
+build/
+__pycache__/
+*.jar
+*.mp4
+.venv/

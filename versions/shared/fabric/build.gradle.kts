@@ -62,19 +62,6 @@ dependencies {
         include(implementation("io.github.spair:imgui-java-$module:$imguiVersion")!!)
     }
 
-    // Catboost
-    val catboostDep = "ai.catboost:catboost-prediction:${property("catboost_version")}"
-    include(implementation(catboostDep)!!)
-
-    val catboostTransitive = "ai.catboost:catboost-common:${property("catboost_version")}"
-    include(implementation(catboostTransitive)!!)
-
-    include(implementation("ai.djl:api:0.36.0")!!)
-    include(implementation("ai.djl:basicdataset:0.36.0")!!)
-
-    include(implementation("ai.djl.pytorch:pytorch-engine:0.36.0")!!)
-    include(implementation("ai.djl.pytorch:pytorch-native-cpu:2.7.1")!!)
-
     // Apache Commons Compress for archive handling
     val commonsCompressVersion = "1.27.1"
     include(implementation("org.apache.commons:commons-compress:$commonsCompressVersion")!!)
@@ -84,8 +71,6 @@ dependencies {
     if (mc != "26.4") include(implementation("com.github.oshi:oshi-core:6.9.0")!!)
 
     compileOnly(rootProject.files("libs/xaerominimap-fabric-26.2-26.4.2.jar"))
-
-    compileOnly(rootProject.files("libs/baritone-api-fabric-1.11.1-17-g57758940.jar"))
 }
 
 tasks {

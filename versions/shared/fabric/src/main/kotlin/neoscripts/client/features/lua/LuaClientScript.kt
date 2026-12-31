@@ -13,9 +13,7 @@ import com.mojang.brigadier.tree.CommandNode
 import com.nekiplay.neoscripts.ClientMain
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.ArchiveLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Blocks
-import com.nekiplay.neoscripts.common.features.lua.objects.misc.CatboostLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Creator
-import com.nekiplay.neoscripts.common.features.lua.objects.misc.DJLLuaTrainer
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.EncodingLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Entities
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.FFILib
@@ -34,7 +32,6 @@ import com.nekiplay.neoscripts.client.features.lua.objects.player.WindowObject
 import com.nekiplay.neoscripts.client.features.lua.objects.render.TwoRenderObject
 import com.nekiplay.neoscripts.client.features.lua.objects.render.WorldRendererObject
 import com.nekiplay.neoscripts.client.features.lua.objects.camera.CameraLib
-import com.nekiplay.neoscripts.client.features.lua.objects.misc.Baritone
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.UDPLib
 import com.nekiplay.neoscripts.client.features.lua.objects.world.BlockScannerObject
 import com.nekiplay.neoscripts.client.features.lua.objects.world.WorldObject
@@ -172,7 +169,6 @@ class LuaClientScript(
     private var threadLib: ThreadLib? = null
     var imguiLib: ImGuiLib? = null
     var texturesLib: Textures? = null
-    private var djlLibrary: DJLLuaTrainer? = null
     private var ffi: FFILib? = null
     private var http: HttpClientLib? = null
 
@@ -1831,13 +1827,6 @@ class LuaClientScript(
                 if (ffi == null) ffi = FFILib()
                 ffi!!
             }
-            "djl", -> {
-                if (djlLibrary == null)
-                    djlLibrary = DJLLuaTrainer(manager)
-                // DJL требует вызова call для регистрации функций в таблице
-                djlLibrary!!
-                //scriptGlobals.get("djl")
-            }
             "storage" -> com.nekiplay.neoscripts.common.features.lua.ScriptStorage.open(
                 net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath().resolve("config/neoscripts/data"), scriptName)
             "json" -> {
@@ -1856,9 +1845,6 @@ class LuaClientScript(
             }
             "creator" -> {
                 Creator()
-            }
-            "catboost" -> {
-                CatboostLib()
             }
             "window" -> {
                 WindowObject()
@@ -1891,14 +1877,6 @@ class LuaClientScript(
                 }
                 else {
                     error("Xaero's minimap not found")
-                }
-            }
-            "baritone", "baritone-api" -> {
-                if (FabricLoader.getInstance().isModLoaded("baritone-meteor") || FabricLoader.getInstance().isModLoaded("baritone")) {
-                    Baritone()
-                }
-                else {
-                    error("Baritone not found")
                 }
             }
             "packets", "packet", "net", "network" -> {
@@ -2117,10 +2095,6 @@ class LuaClientScript(
         imguiLib?.queue?.clear()
         imguiLib?.cleanup()
         texturesLib?.cleanup()
-        djlLibrary?.models?.clear()
-        djlLibrary?.predictors?.clear()
-        djlLibrary?.inputShapes?.clear()
-        djlLibrary?.modelModes?.clear()
         ffi?.disposeLoadedLibraries()
 
         http?.servers?.forEach { server ->

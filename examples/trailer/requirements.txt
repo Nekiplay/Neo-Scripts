@@ -1,0 +1,5 @@
+numpy==2.3.5
+Pillow==13.0.0
+moderngl==5.13.0
+glcontext==3.3.0
+lupa==2.9

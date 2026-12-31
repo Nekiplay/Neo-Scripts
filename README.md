@@ -53,5 +53,3 @@ See [the source layout](versions/README.md) for shared code and version-specific
 ### Uses:
 - [Custom LuaJ](https://github.com/Nekiplay/luaj)
 - [ImGUI Java](https://github.com/SpaiR/imgui-java)
-- [Deep Java Library](https://djl.ai/)
-- [CatBoost](https://catboost.ai/)

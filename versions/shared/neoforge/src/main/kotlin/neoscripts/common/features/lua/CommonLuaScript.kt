@@ -3,10 +3,8 @@ package com.nekiplay.neoscripts.common.features.lua
 import com.nekiplay.neoscripts.ClientMain
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.ArchiveLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Blocks
-import com.nekiplay.neoscripts.common.features.lua.objects.misc.CatboostLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.ContentLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Creator
-import com.nekiplay.neoscripts.common.features.lua.objects.misc.DJLLuaTrainer
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.EncodingLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Entities
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.FFILib
@@ -36,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
  *  - стандартные функции globals: print, currentScriptName, modVersion;
  *  - ленивые инстансы всех общих библиотек и их раздачу через require:
  *    creator, items, blocks, entities, json, http, tcp, udp, threads, ffi,
- *    djl, encoding, archive, catboost, text_builder.
+ *    encoding, archive, text_builder.
  *
  * Сторонние классы (LuaClientScript / LuaServerScript) добавляют свои
  * библиотеки и события поверх этого базового класса.
@@ -64,7 +62,6 @@ open class CommonLuaScript(scriptName: String, manager: LuaManager) : Script(scr
     protected var tcpLib: TCPLib? = null
     protected var udpLib: UDPLib? = null
     protected var threadLib: ThreadLib? = null
-    protected var djlLibrary: DJLLuaTrainer? = null
     protected var ffi: FFILib? = null
     protected var http: HttpClientLib? = null
 
@@ -176,11 +173,6 @@ open class CommonLuaScript(scriptName: String, manager: LuaManager) : Script(scr
                 if (ffi == null) ffi = FFILib()
                 ffi!!
             }
-            "djl" -> {
-                if (djlLibrary == null)
-                    djlLibrary = DJLLuaTrainer(manager)
-                djlLibrary!!
-            }
             "json" -> JsonLib()
             "http" -> {
                 if (http == null)
@@ -190,7 +182,6 @@ open class CommonLuaScript(scriptName: String, manager: LuaManager) : Script(scr
             "encoding" -> EncodingLib()
             "archive" -> ArchiveLib()
             "creator" -> Creator()
-            "catboost" -> CatboostLib()
             "blocks" -> Blocks()
             "entities" -> Entities()
             "items" -> Items()

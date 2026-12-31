@@ -44,10 +44,3 @@ type="optional"
 versionRange="*"
 ordering="NONE"
 side="CLIENT"
-
-[[dependencies."neoscripts"]]
-modId="baritone"
-type="optional"
-versionRange="*"
-ordering="NONE"
-side="BOTH"
