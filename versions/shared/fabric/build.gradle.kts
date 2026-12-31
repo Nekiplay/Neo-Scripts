@@ -62,6 +62,9 @@ dependencies {
         include(implementation("io.github.spair:imgui-java-$module:$imguiVersion")!!)
     }
 
+    include(implementation("ai.djl:api:0.36.0")!!)
+    include(implementation("ai.djl:basicdataset:0.36.0")!!)
+    include(implementation("ai.djl.pytorch:pytorch-engine:0.36.0")!!)
     // Apache Commons Compress for archive handling
     val commonsCompressVersion = "1.27.1"
     include(implementation("org.apache.commons:commons-compress:$commonsCompressVersion")!!)

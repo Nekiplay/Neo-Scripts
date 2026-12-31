@@ -133,6 +133,9 @@ dependencies {
     jarJar("io.github.spair:imgui-java-natives-linux:$imguiVersion")
     jarJar("io.github.spair:imgui-java-natives-macos:$imguiVersion")
 
+    jarJar(implementation("ai.djl:api:0.36.0")!!)
+    jarJar(implementation("ai.djl:basicdataset:0.36.0")!!)
+    jarJar(implementation("ai.djl.pytorch:pytorch-engine:0.36.0")!!)
     // Apache Commons Compress for archive handling
     val commonsCompressVersion = "1.27.1"
     jarJar(implementation("org.apache.commons:commons-compress:$commonsCompressVersion")!!)

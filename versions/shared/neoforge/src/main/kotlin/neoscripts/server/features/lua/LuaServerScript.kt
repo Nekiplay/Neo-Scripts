@@ -24,6 +24,7 @@ import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.text.LuaCom
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.text.LuaComponentBuilder
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Blocks
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Creator
+import com.nekiplay.neoscripts.common.features.lua.objects.misc.DJLLuaTrainer
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.EncodingLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Entities
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.FFILib
@@ -135,6 +136,7 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
     private var tcpLib: TCPLib? = null
     private var udpLib: UDPLib? = null
     private var threadLib: ThreadLib? = null
+    private var djlLibrary: DJLLuaTrainer? = null
     private var ffi: FFILib? = null
     private var http: HttpClientLib? = null
 
@@ -684,6 +686,11 @@ class LuaServerScript(val name: String, mgr: LuaManager, val server: MinecraftSe
             "ffi" -> {
                 if (ffi == null) ffi = FFILib()
                 ffi!!
+            }
+            "djl" -> {
+                if (djlLibrary == null)
+                    djlLibrary = DJLLuaTrainer(manager)
+                djlLibrary!!
             }
             "storage" -> com.nekiplay.neoscripts.common.features.lua.ScriptStorage.open(
                 (server ?: return null).getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("neoscripts/data"), scriptName)

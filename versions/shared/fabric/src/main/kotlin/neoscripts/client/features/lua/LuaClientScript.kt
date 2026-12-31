@@ -14,6 +14,7 @@ import com.nekiplay.neoscripts.ClientMain
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.ArchiveLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Blocks
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Creator
+import com.nekiplay.neoscripts.common.features.lua.objects.misc.DJLLuaTrainer
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.EncodingLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Entities
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.FFILib
@@ -169,6 +170,7 @@ class LuaClientScript(
     private var threadLib: ThreadLib? = null
     var imguiLib: ImGuiLib? = null
     var texturesLib: Textures? = null
+    private var djlLibrary: DJLLuaTrainer? = null
     private var ffi: FFILib? = null
     private var http: HttpClientLib? = null
 
@@ -1827,6 +1829,11 @@ class LuaClientScript(
                 if (ffi == null) ffi = FFILib()
                 ffi!!
             }
+            "djl" -> {
+                if (djlLibrary == null)
+                    djlLibrary = DJLLuaTrainer(manager)
+                djlLibrary!!
+            }
             "storage" -> com.nekiplay.neoscripts.common.features.lua.ScriptStorage.open(
                 net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath().resolve("config/neoscripts/data"), scriptName)
             "json" -> {
@@ -2095,6 +2102,10 @@ class LuaClientScript(
         imguiLib?.queue?.clear()
         imguiLib?.cleanup()
         texturesLib?.cleanup()
+        djlLibrary?.models?.clear()
+        djlLibrary?.predictors?.clear()
+        djlLibrary?.inputShapes?.clear()
+        djlLibrary?.modelModes?.clear()
         ffi?.disposeLoadedLibraries()
 
         http?.servers?.forEach { server ->
