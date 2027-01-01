@@ -3,6 +3,8 @@
 local hidden = {"health", "hunger", "armor", "xpbar", "jumpbar", "locator", "mount", "air"}
 
 onHudRender(function(e)
+    -- Keep the selected name above LV and reserve space for the action bar.
+    e.pinItemName(70)
     local r = e.renderer
     local x, y = math.floor(r.screenWidth / 2) - 91, r.screenHeight - 47
     local function meter(offset, label, value, limit, red, green, blue)

@@ -77,6 +77,12 @@ public abstract class HudRenderMixin {
         if (ClientScreenRender.hidden("effects")) ci.cancel();
     }
 
+    @ModifyExpressionValue(method = "extractOverlayMessage", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;guiHeight()I"))
+    private int neoscripts$actionBarHeight(int height) {
+        return ClientScreenRender.actionBarHeight(height);
+    }
+
     @Inject(method = "extractOverlayMessage", at = @At("HEAD"), cancellable = true)
     private void neoscripts$actionbar(CallbackInfo ci) {
         if (ClientScreenRender.hidden("actionbar")) ci.cancel();

@@ -29,10 +29,16 @@ object ClientScreenRender {
 
     private var hidden: Set<String> = emptySet()
 
+    private var actionBarLift = 0
+
+    @JvmStatic fun actionBarHeight(height: Int) = height - actionBarLift
+
     @JvmStatic fun hidden(element: String) = "all" in hidden || element in hidden
 
     @JvmStatic fun beginHud(graphics: GuiGraphicsExtractor) {
         hidden = emptySet()
+        actionBarLift = 0
+        var itemDistance = 0
         val scripts = ClientMain.LUA_MANAGER?.scripts?.values ?: return
         val player = Minecraft.getInstance().player ?: return
         var frame: MutableSet<String>? = null
@@ -40,6 +46,10 @@ object ClientScreenRender {
             if (script !is LuaClientScript || !script.tools.listens("HudRender")) continue
             val requested = mutableSetOf<String>()
             val event = LuaTable().apply {
+                set("pinItemName", luaFn { args ->
+                    itemDistance = maxOf(itemDistance, args.optint(1, 70))
+                    LuaValue.NIL
+                })
                 set("hide", luaFn { args ->
                     requested.add(args.checkjstring(1))
                     LuaValue.NIL
@@ -57,6 +67,21 @@ object ClientScreenRender {
             frame.addAll(requested)
         }
         hidden = frame ?: emptySet()
+        if (itemDistance <= 0 || hidden("itemname")) return
+        val stack = player.mainHandItem
+        if (stack.isEmpty) return
+        val font = Minecraft.getInstance().font
+        val width = graphics.guiWidth()
+        val height = graphics.guiHeight()
+        val lines = font.split(stack.hoverName, (width - 12).coerceAtLeast(1))
+        val step = font.lineHeight + 2
+        val top = height - itemDistance.coerceAtMost(height) - (lines.size - 1) * step
+        lines.forEachIndexed { index, line ->
+            graphics.text(font, line, (width - font.width(line)) / 2, top + index * step, -1, true)
+        }
+        // Vanilla centers the action bar 68 pixels from the bottom.
+        actionBarLift = (height - top + step - 68).coerceAtLeast(0)
+        hidden = hidden + "itemname"
     }
 
     @JvmStatic fun hotbar(graphics: GuiGraphicsExtractor): Boolean {
