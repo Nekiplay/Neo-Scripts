@@ -126,6 +126,8 @@
     "minecraft.MouseHandlerAccessor",
     "renderer.GpuDeviceAccessor",
     "renderer.MapShaderMixin",
+    "renderer.HandPoseMixin",
+    "renderer.HandSwingMixin",
     "renderer.ItemContextMixin"
   ],
   "injectors": {
