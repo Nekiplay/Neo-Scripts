@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.client.features.lua.objects.player
 
+import com.nekiplay.neoscripts.client.features.lua.InventoryDrawing
 import com.nekiplay.neoscripts.ClientMain.mc
 import com.nekiplay.neoscripts.common.mixins.gui.AbstractSignEditScreenAccessor
 import com.nekiplay.neoscripts.client.features.lua.ClientSign
@@ -84,6 +85,8 @@ import org.luaj.vm2.lib.ZeroArgFunction
             put(LuaValue.valueOf("getAnvilText"), GetAnvilText())
             put(LuaValue.valueOf("doneAnvil"), DoneAnvilFunction())
             put(LuaValue.valueOf("confirmAnvil"), DoneAnvilFunction())
+            put(LuaValue.valueOf("canDistribute"), InventoryDrawing.canDistribute)
+            put(LuaValue.valueOf("distribute"), InventoryDrawing.distribute)
             put(LuaValue.valueOf("leftClick"), LeftClickFunction())
             put(LuaValue.valueOf("rightClick"), RightClickFunction())
             put(LuaValue.valueOf("shiftLeftClick"), ShiftLeftClickFunction())

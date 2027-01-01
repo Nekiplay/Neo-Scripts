@@ -111,7 +111,7 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
                 }
             }
             "getFromBlock", "getBlockTexture", "block" -> GetFromBlock()
-            "getFromEntity", "getSkin", "entity" -> GetFromEntity()
+            "getFromEntity", "getSkin", "entity", "skin" -> GetFromEntity()
             "clear", "clearCache", "cleanup" -> ClearCache()
             else -> super.get(key)
         }
@@ -211,6 +211,14 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
 
     private inner class GetFromEntity : OneArgFunction() {
         override fun call(arg: LuaValue): LuaValue {
+            if (arg.type() == TSTRING) {
+                val name = arg.tojstring()
+                return cache.computeIfAbsent("player|$name") {
+                    ItemTexture(this@Textures, it, owns = false, lookup = {
+                        Minecraft.getInstance().connection?.getPlayerInfo(name)?.skin?.body()?.texturePath()
+                    })
+                }
+            }
             val entity = arg.toEntity() ?: return NIL
             val texId = resolveEntityTexture(entity) ?: return NIL
             val key = "skin|" + texId.toString()
@@ -234,7 +242,8 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
     class ItemTexture internal constructor(
         private val owner: Textures,
         private val cacheKey: String?,
-        private val owns: Boolean = true
+        private val owns: Boolean = true,
+        private val lookup: (() -> Identifier?)? = null
     ) : LuaUserdata(AtomicInteger(0)) {
 
         internal var identifier: Identifier? = null
@@ -267,6 +276,13 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
         }
 
         fun gpuId(): Int {
+            if (lookup != null && !released) {
+                val id = lookup.invoke()
+                if (identifier != id) {
+                    identifier = id
+                    (m_instance as AtomicInteger).set(0)
+                }
+            }
             val current = (m_instance as AtomicInteger).get()
             if (current != 0 || owns || released) return current
 
@@ -284,6 +300,11 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             } catch (e: Exception) {
                 0
             }
+        }
+
+        internal fun guiTexture(): Identifier? {
+            if (released) return null
+            return if (lookup != null) lookup.invoke() else identifier
         }
 
         fun releaseTexture() {

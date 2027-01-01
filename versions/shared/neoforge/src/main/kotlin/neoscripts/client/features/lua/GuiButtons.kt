@@ -55,6 +55,9 @@ class GuiButtons internal constructor(private val script: LuaClientScript, priva
         fun contains(mx: Int, my: Int) = mx >= x && mx < x + w && my >= y && my < y + h
     }
 
+    internal fun renderer(g: GuiGraphicsExtractor): LuaValue =
+        TwoRenderObject(g, script).let { serverApi?.expose(it) ?: it }
+
     private fun draw(s: Screen, g: GuiGraphicsExtractor, mx: Int, my: Int) {
         val bounds = s as? ContainerBounds
         val frame = ArrayList<Hit>()
@@ -72,7 +75,7 @@ class GuiButtons internal constructor(private val script: LuaClientScript, priva
             set("imageWidth", bounds?.`neoscripts$getWidth`() ?: s.width)
             set("imageHeight", bounds?.`neoscripts$getHeight`() ?: s.height)
         }
-        val renderer = TwoRenderObject(g, script).let { serverApi?.expose(it) ?: it }
+        val renderer = renderer(g)
         val previous = TwoRenderObject.context
         TwoRenderObject.context = g
         try {

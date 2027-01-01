@@ -71,10 +71,11 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
             local.getLocalWindow().slotClick(slot == null ? slotId : slot.index, buttonNum, containerInput);
             return;
         }
-        assert LUA_MANAGER != null;
+        if (LUA_MANAGER == null) return;
         for (Script script : LUA_MANAGER.getScripts().values()) {
-            if (script instanceof LuaClientScript clientScript) {
-                clientScript.onSlotClick(slotId, buttonNum, containerInput.id());
+            if (script instanceof LuaClientScript clientScript
+                    && !clientScript.onSlotClick(slotId, buttonNum, containerInput.id())) {
+                ci.cancel();
             }
         }
     }

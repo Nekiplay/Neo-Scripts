@@ -12,6 +12,7 @@ import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.item.Items
 import net.minecraft.world.phys.HitResult
+import com.nekiplay.neoscripts.common.features.lua.luaFn
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
 import org.luaj.vm2.lib.OneArgFunction
@@ -30,6 +31,9 @@ class InputObject: LuaValue() {
 
     private val functions: Map<LuaValue, LuaValue> by lazy {
         buildMap {
+            put(LuaValue.valueOf("getAttackProgress"), luaFn {
+                LuaValue.valueOf(mc.player?.getAttackStrengthScale(0f)?.toDouble() ?: 0.0)
+            })
             put(LuaValue.valueOf("useItem"), UseFunction())
             put(LuaValue.valueOf("getKeyboardLayout"), GetKeyboardLayout())
             put(LuaValue.valueOf("silentUse"), SilentUseFunction())

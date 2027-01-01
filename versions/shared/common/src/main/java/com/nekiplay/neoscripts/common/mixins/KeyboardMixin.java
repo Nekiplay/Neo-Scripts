@@ -3,6 +3,7 @@ package com.nekiplay.neoscripts.common.mixins;
 import com.nekiplay.neoscripts.client.events.KeyEvent;
 import com.nekiplay.neoscripts.client.utils.misc.input.Input;
 import com.nekiplay.neoscripts.client.utils.misc.input.KeyAction;
+import com.nekiplay.neoscripts.client.features.lua.ClientKeybinds;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.world.InteractionResult;
 // #if MC_26_2
@@ -56,7 +57,7 @@ public abstract class KeyboardMixin {
 
             InteractionResult result = KeyEvent.EVENT.invoker().onKeyEvent(new KeyEvent(input.input(), modifiers, KeyAction.get(action)));
 
-            if (result == InteractionResult.FAIL) {
+            if (ClientKeybinds.cancel(window, input, KeyAction.get(action)) || result == InteractionResult.FAIL) {
                 ci.cancel();
             }
         }
