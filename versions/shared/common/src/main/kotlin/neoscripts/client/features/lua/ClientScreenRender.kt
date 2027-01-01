@@ -48,6 +48,8 @@ object ClientScreenRender {
             if (script !is LuaClientScript || !script.tools.listens("HudRender")) continue
             val requested = mutableSetOf<String>()
             val event = LuaTable().apply {
+                set("getTabPlayers", luaFn { HudLists.tabPlayers() })
+                set("getSidebar", luaFn { HudLists.sidebar() })
                 set("firstPerson", LuaValue.valueOf(Minecraft.getInstance().options.cameraType.isFirstPerson))
                 val held = player.mainHandItem
                 if (!held.isEmpty) set("heldItem", LuaItemStack(held.copy()))
