@@ -3,6 +3,7 @@ package com.nekiplay.neoscripts.client.features.lua.objects.render
 import net.minecraft.world.entity.LivingEntity
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.mojang.blaze3d.platform.NativeImage
+import com.nekiplay.neoscripts.client.features.lua.InventoryDrawing
 import com.nekiplay.neoscripts.ClientMain.mcSafe as mc
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
 import net.minecraft.client.DeltaTracker
@@ -87,6 +88,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             LuaValue.valueOf("renderSector") to RenderArcFunction(ArcShape.SECTOR),
             LuaValue.valueOf("renderArcStroke") to RenderArcFunction(ArcShape.STROKE),
             LuaValue.valueOf("renderInventoryShader") to MaskShaders.Inventory(script),
+            LuaValue.valueOf("renderTooltip") to InventoryDrawing.tooltip(gui),
             LuaValue.valueOf("renderItemStack") to RenderItemStackFunction()
         ) + drawFunctions(false, ::drawPath), false, { script.serverAssets }) { next -> shapeEffect.also { shapeEffect = next } }
     }

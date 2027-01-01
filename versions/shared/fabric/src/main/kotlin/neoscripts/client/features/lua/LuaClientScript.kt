@@ -240,7 +240,7 @@ class LuaClientScript(
             }
         }
         for ((event, callbacks) in menuCallbacks) registerBindings(event.apiName, callbacks)
-        tools.install(scriptGlobals, listOf("ScreenRender", "HotbarRender", "ScoreboardLine", "PlayerChat", "PlayerCommand", "SystemMessage", "EntityDamage", "PlayerDamage"))
+        tools.install(scriptGlobals, listOf("HudRender", "KeybindPress", "ScreenRender", "HotbarRender", "ScoreboardLine", "PlayerChat", "PlayerCommand", "SystemMessage", "EntityDamage", "PlayerDamage"))
         registerBindings("SignUpdate", signCallbacks)
         registerBindings("SignSubmit", signCallbacks)
         scriptGlobals.set("registerUnloadCallback", object : OneArgFunction() {

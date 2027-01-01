@@ -27,6 +27,38 @@ object ClientScreenRender {
         }
     }
 
+    private var hidden: Set<String> = emptySet()
+
+    @JvmStatic fun hidden(element: String) = "all" in hidden || element in hidden
+
+    @JvmStatic fun beginHud(graphics: GuiGraphicsExtractor) {
+        hidden = emptySet()
+        val scripts = ClientMain.LUA_MANAGER?.scripts?.values ?: return
+        val player = Minecraft.getInstance().player ?: return
+        var frame: MutableSet<String>? = null
+        for (script in scripts) {
+            if (script !is LuaClientScript || !script.tools.listens("HudRender")) continue
+            val requested = mutableSetOf<String>()
+            val event = LuaTable().apply {
+                set("hide", luaFn { args ->
+                    requested.add(args.checkjstring(1))
+                    LuaValue.NIL
+                })
+                set("health", LuaValue.valueOf(player.health.toDouble()))
+                set("maxHealth", LuaValue.valueOf(player.maxHealth.toDouble()))
+                set("absorption", LuaValue.valueOf(player.absorptionAmount.toDouble()))
+                set("hunger", player.foodData.foodLevel)
+                set("armor", player.armorValue)
+                set("xp", LuaValue.valueOf(player.experienceProgress.toDouble()))
+                set("level", player.experienceLevel)
+            }
+            draw(script, "HudRender", graphics, event)
+            if (frame == null) frame = mutableSetOf()
+            frame.addAll(requested)
+        }
+        hidden = frame ?: emptySet()
+    }
+
     @JvmStatic fun hotbar(graphics: GuiGraphicsExtractor): Boolean {
         val scripts = ClientMain.LUA_MANAGER?.scripts?.values ?: return true
         val player = Minecraft.getInstance().player ?: return true

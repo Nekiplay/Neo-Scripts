@@ -84,7 +84,7 @@ class LuaItemStack(val stack: ItemStack) : LuaUserdata(stack) {
             "id" -> valueOf(BuiltInRegistries.ITEM.getId(stack.item))
             "identifier" -> valueOf(com.nekiplay.neoscripts.common.features.lua.RuntimeItems.identifier(stack) ?: stack.item.toString())
             "translation_id", "translationId" -> valueOf(stack.item.descriptionId)
-            "display_name" -> valueOf(stack.displayName.getFormattedString())
+            "display_name" -> valueOf(stack.hoverName.getFormattedString())
             "is_empty", "isEmpty" -> valueOf(stack.isEmpty)
             "head_texture" -> valueOf(stack.getHeadTexture())
             "skyblock_id", "skyblockId" -> valueOf(stack.getItemId())

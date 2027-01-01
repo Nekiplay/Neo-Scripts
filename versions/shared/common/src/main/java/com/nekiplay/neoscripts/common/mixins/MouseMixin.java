@@ -4,6 +4,7 @@ import com.nekiplay.neoscripts.client.features.lua.GuiButtons;
 import com.nekiplay.neoscripts.client.events.MouseButtonEvent;
 import com.nekiplay.neoscripts.client.utils.misc.input.Input;
 import com.nekiplay.neoscripts.client.utils.misc.input.KeyAction;
+import com.nekiplay.neoscripts.client.features.lua.ClientKeybinds;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.world.InteractionResult;
@@ -35,7 +36,7 @@ public abstract class MouseMixin {
         //| };
         //| Input.setButtonState(button, action != InputConstants.RELEASE);
         // #endif
-        if (GuiButtons.mouse(window, button, action)) {
+        if (ClientKeybinds.cancel(window, input, KeyAction.get(action)) || GuiButtons.mouse(window, button, action)) {
             info.cancel();
             return;
         }
