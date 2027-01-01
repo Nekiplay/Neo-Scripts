@@ -81,6 +81,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
             },
             LuaValue.valueOf("renderImage") to RenderImageFunction(),
             LuaValue.valueOf("renderTexture") to TextureDrawing.renderTexture,
+            LuaValue.valueOf("renderSprite") to TextureDrawing.renderSprite,
             LuaValue.valueOf("renderRect") to RenderRectFunction(),
             LuaValue.valueOf("renderLine") to RenderLineFunction(),
             LuaValue.valueOf("renderPolygon") to RenderPolygonFunction(),

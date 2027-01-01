@@ -61,6 +61,12 @@ object ClientScreenRender {
                     itemDistance = maxOf(itemDistance, args.optint(1, 70))
                     LuaValue.NIL
                 })
+                set("hideEffect", luaFn { args ->
+                    val id = net.minecraft.resources.Identifier.tryParse(args.checkjstring(1))
+                        ?: return@luaFn LuaValue.FALSE
+                    requested.add("effect:$id")
+                    LuaValue.TRUE
+                })
                 set("hide", luaFn { args ->
                     requested.add(args.checkjstring(1))
                     LuaValue.NIL

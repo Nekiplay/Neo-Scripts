@@ -43,6 +43,62 @@ local function bosses(r, bars)
     return y
 end
 
+-- Add IDs here to hide individual effects, e.g. ["minecraft:night_vision"] = true.
+local mutedEffects = {}
+local function effects(r, top)
+    local list = {}
+    for _, effect in ipairs(player.entity.active_effects or {}) do
+        if effect.showIcon and not mutedEffects[effect.type] then
+            list[#list+1] = effect
+        end
+    end
+    if #list == 0 then return end
+    table.sort(list, function(a,b)
+        if a.category ~= b.category then return a.category == "HARMFUL" or b.category == "NEUTRAL" end
+        return a.type < b.type
+    end)
+
+    local width = min(126, floor(r.screenWidth*0.36))
+    if width+12 <= (r.screenWidth-204)/2 then top = 6 end
+    local space = r.screenHeight-top-62
+    local compact = #list*24 > space
+    local cols = compact and floor(width/36) or 1
+    local step = compact and 30 or 24
+    local cell = floor(width/cols)
+    local capacity = max(1,floor(space/step))*cols
+    for i, effect in ipairs(list) do
+        local x = 6 + ((i-1)%cols)*cell
+        local y = top + floor((i-1)/cols)*step
+        local w = cell-2
+        r.renderRect(x,y,w,step-2,11,18,33,224)
+        if i == capacity and #list > capacity then
+            label(r,"+"..(#list-i+1),x+6,y+9,w-12,180,205,225)
+            break
+        end
+        local c = colors.BLUE
+        if effect.category == "BENEFICIAL" then c = colors.GREEN end
+        if effect.category == "HARMFUL" then c = colors.RED end
+        r.renderRect(x,y,2,step-2,c[1],c[2],c[3],255)
+        local sprite = effect.type:gsub(":",":mob_effect/",1)
+        local size = compact and 14 or 16
+        r.renderSprite(sprite,x+5,y+3,size,size)
+        local level = tostring(effect.amplifier+1)
+        local time = "∞"
+        if not effect.infinite then
+            local seconds = ceil(max(0,effect.duration)/20)
+            time = string.format("%d:%02d",floor(seconds/60),seconds%60)
+            if seconds <= 5 then c = colors.YELLOW end
+        end
+        if compact then
+            label(r,level,x+w-2,y+5,w-22,235,243,255,true)
+            label(r,time,x+4,y+18,w-6,c[1],c[2],c[3])
+        else
+            label(r,effect.name.." "..level,x+25,y+2,w-29,235,243,255)
+            label(r,time,x+25,y+12,w-29,c[1],c[2],c[3])
+        end
+    end
+end
+
 local function sidebar(r, board, top)
     local width = max(92,r.getTextWidth(board.title)+16)
     for _, row in ipairs(board.rows) do
@@ -184,9 +240,11 @@ onHudRender(function(e)
     else
         e.pinItemName(70)
         local top = bosses(r,player.getBossBar())
+        effects(r,top)
         local board = e.getSidebar()
         if board then sidebar(r,board,top) end
     end
+    e.hide("effects")
     e.hide("bossbar")
     e.hide("scoreboard")
     if e.firstPerson and not (players and #players>0) then

@@ -370,6 +370,11 @@ class LuaEntity(val entity: Entity): LuaUserdata(entity) {
                     entity.activeEffectsMap.forEach { (effect, instance) ->
                         val effectTable = tableOf()
                         effectTable.set("type", valueOf(effect.registeredName))
+                        effectTable.set("name", valueOf(effect.value().displayName.string))
+                        effectTable.set("category", valueOf(effect.value().category.name))
+                        effectTable.set("showIcon", valueOf(instance.showIcon()))
+                        effectTable.set("infinite", valueOf(instance.isInfiniteDuration))
+                        effectTable.set("ambient", valueOf(instance.isAmbient))
                         effectTable.set("duration", valueOf(instance.duration.toDouble()))
                         effectTable.set("amplifier", valueOf(instance.amplifier.toDouble()))
                         effectsTable.set(effectIndex++, effectTable)

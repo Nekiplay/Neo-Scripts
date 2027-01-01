@@ -6,6 +6,21 @@ import com.nekiplay.neoscripts.common.features.lua.luaFn
 import org.luaj.vm2.LuaValue
 
 internal object TextureDrawing {
+    val renderSprite = luaFn { args ->
+        val gui = TwoRenderObject.context ?: return@luaFn LuaValue.FALSE
+        val id = net.minecraft.resources.Identifier.tryParse(args.checkjstring(1)) ?: return@luaFn LuaValue.FALSE
+        val width = args.checkint(4)
+        val height = args.checkint(5)
+        if (width <= 0 || height <= 0) return@luaFn LuaValue.FALSE
+        // #if MC_26_4
+        //| val pipeline = net.minecraft.client.gui.GuiPipeline.TEXTURED
+        // #else
+        val pipeline = net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED
+        // #endif
+        gui.blitSprite(pipeline, id, args.checkint(2), args.checkint(3), width, height)
+        LuaValue.TRUE
+    }
+
     val renderTexture = luaFn { args ->
         val gui = TwoRenderObject.context ?: return@luaFn LuaValue.FALSE
         val id = (args.arg1() as? Textures.ItemTexture)?.guiTexture() ?: return@luaFn LuaValue.FALSE

@@ -81,6 +81,12 @@ public abstract class HudRenderMixin {
         if (ClientScreenRender.hidden("crosshair")) ci.cancel();
     }
 
+    @WrapOperation(method = "extractEffects", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/effect/MobEffectInstance;showIcon()Z"))
+    private boolean neoscripts$showEffect(net.minecraft.world.effect.MobEffectInstance effect, Operation<Boolean> original) {
+        return original.call(effect) && !ClientScreenRender.hidden("effect:" + effect.getEffect().getRegisteredName());
+    }
+
     @Inject(method = "extractEffects", at = @At("HEAD"), cancellable = true)
     private void neoscripts$effects(CallbackInfo ci) {
         if (ClientScreenRender.hidden("effects")) ci.cancel();
