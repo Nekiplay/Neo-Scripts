@@ -35,14 +35,27 @@ public class SkyblockerRenderPipelines {
             .withLocation(ClientMain.id("pipeline/debug_filled_box_through_walls"))
             .withDepthStencilState(Optional.empty())
             .build());
-    public static final RenderPipeline OUTLINED_BOX_INSTANCED = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
+
+    private static RenderPipeline.Builder linePipeline() {
+        var builder = RenderPipeline.builder(RenderPipelines.LINES_SNIPPET);
+        // Only 26.3 leaves the color target out of LINES_SNIPPET.
+        // Preserve the translucent lines used by 26.2 and 26.4.
+        // #if MC_26_4
+        // #else
+        //| builder.withColorTargetState(new com.mojang.renderpearl.api.pipeline.ColorTargetState(
+        //|         com.mojang.renderpearl.api.pipeline.BlendFunction.TRANSLUCENT));
+        // #endif
+        return builder;
+    }
+
+    public static final RenderPipeline OUTLINED_BOX_INSTANCED = RenderPipelines.register(linePipeline()
             .withLocation(ClientMain.id("pipeline/outlined_box_instanced"))
             .withVertexShader(ClientMain.id("core/outlined_box"))
             .withBindGroupLayout(SkyblockerBindGroupLayouts.OUTLINED_BOX_DATA)
             .withVertexBinding(0, SkyblockerVertexFormats.POSITION_NORMAL)
             .withPrimitiveTopology(PrimitiveTopology.LINES)
             .build());
-    public static final RenderPipeline OUTLINED_BOX_THROUGH_WALLS_INSTANCED = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
+    public static final RenderPipeline OUTLINED_BOX_THROUGH_WALLS_INSTANCED = RenderPipelines.register(linePipeline()
             .withLocation(ClientMain.id("pipeline/outlined_box_through_walls_instanced"))
             .withVertexShader(ClientMain.id("core/outlined_box"))
             .withBindGroupLayout(SkyblockerBindGroupLayouts.OUTLINED_BOX_DATA)
@@ -51,7 +64,7 @@ public class SkyblockerRenderPipelines {
             .withDepthStencilState(Optional.empty())
             .build());
     /** Similar to {@link RenderPipelines#LINES} */
-    public static final RenderPipeline LINES_THROUGH_WALLS = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
+    public static final RenderPipeline LINES_THROUGH_WALLS = RenderPipelines.register(linePipeline()
             .withLocation(ClientMain.id("pipeline/lines_through_walls"))
             .withDepthStencilState(Optional.empty())
             .build());
