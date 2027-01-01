@@ -1,11 +1,8 @@
 package com.nekiplay.neoscripts.client.features.lua
 
-import com.nekiplay.neoscripts.client.features.lua.objects.render.TwoRenderObject
 import com.nekiplay.neoscripts.client.sugar.getFormattedString
-import com.nekiplay.neoscripts.common.features.lua.luaFn
 import com.nekiplay.neoscripts.common.mixins.PlayerListHudAccessor
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.components.PlayerFaceExtractor
 import net.minecraft.network.chat.numbers.StyledFormat
 import net.minecraft.world.scores.DisplaySlot
 import net.minecraft.world.scores.PlayerScoreEntry
@@ -22,14 +19,9 @@ internal object HudLists {
         (tab as PlayerListHudAccessor).collectPlayerEntries_neoscripts().forEachIndexed { index, info ->
             players.set(index + 1, LuaTable().apply {
                 set("name", tab.getNameForDisplay(info).getFormattedString())
+                set("profileName", info.profile.name)
+                set("showHat", LuaValue.valueOf(info.showHat()))
                 set("latency", info.latency)
-                set("drawHead", luaFn { args ->
-                    val gui = TwoRenderObject.context ?: return@luaFn LuaValue.FALSE
-                    PlayerFaceExtractor.extractRenderState(gui, info.skin.body.texturePath(),
-                        args.checkint(1), args.checkint(2), args.optint(3, 10).coerceIn(1, 128),
-                        info.showHat(), false, -1)
-                    LuaValue.TRUE
-                })
             })
         }
         return players

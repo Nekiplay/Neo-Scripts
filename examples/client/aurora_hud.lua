@@ -2,6 +2,7 @@
 -- The server supplies boss bars and sidebar scores. Hold the player-list key
 -- (normally Tab) to switch to the roster with skin heads and ping indicators.
 local player = require("player")
+local textures = require("textures")
 local hidden = {"health", "hunger", "armor", "xpbar", "jumpbar", "locator", "mount", "air"}
 
 local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
@@ -74,6 +75,19 @@ local function sidebar(r, board, top)
     end
 end
 
+-- Skin UVs use the 64x64 Minecraft layout, independent of the GUI scale.
+local function portrait(r, entry, x, y, size)
+    local skin = textures.skin(entry.profileName)
+    if not skin or not r.renderTexture(skin,x,y,size,size,8/64,8/64,16/64,16/64) then
+        r.renderRect(x,y,size,size,42,70,88,255)
+        label(r,entry.profileName:sub(1,1),x+1,y+1,size-2,115,242,217)
+        return
+    end
+    if entry.showHat then
+        r.renderTexture(skin,x,y,size,size,40/64,8/64,48/64,16/64)
+    end
+end
+
 local function roster(r, players)
     local count = #players
     local available = r.screenHeight-84
@@ -94,7 +108,7 @@ local function roster(r, players)
         local col, row = floor((i-1)/rows), (i-1)%rows
         local px, py = x+4+col*cell, y+20+row*step
         if row%2==0 then r.renderRect(px,py,cell-1,step,45,65,90,100) end
-        entry.drawHead(px+2,py+floor((step-size)/2),size)
+        portrait(r,entry,px+2,py+floor((step-size)/2),size)
         local ping = entry.latency
         local c = ping<0 and colors.WHITE or ping<100 and colors.GREEN or ping<200 and colors.YELLOW or colors.RED
         local reserve = cell>=110 and 43 or 12

@@ -338,6 +338,11 @@ class Textures(private val script: LuaClientScript? = null) : LuaValue() {
             return result
         }
 
+        internal fun guiTexture(): Identifier? {
+            if (released) return null
+            return if (lookup != null) lookup.invoke() else identifier
+        }
+
         fun releaseTexture() {
             try {
                 if (lookup == null) {

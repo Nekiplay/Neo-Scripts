@@ -4,6 +4,7 @@ import net.minecraft.world.entity.LivingEntity
 import com.nekiplay.neoscripts.client.features.lua.LuaClientScript
 import com.mojang.blaze3d.platform.NativeImage
 import com.nekiplay.neoscripts.client.features.lua.InventoryDrawing
+import com.nekiplay.neoscripts.client.features.lua.TextureDrawing
 import com.nekiplay.neoscripts.ClientMain.mcSafe as mc
 import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
 import net.minecraft.client.DeltaTracker
@@ -79,6 +80,7 @@ class TwoRenderObject(private val gui: GuiGraphicsExtractor, private val script:
                 }
             },
             LuaValue.valueOf("renderImage") to RenderImageFunction(),
+            LuaValue.valueOf("renderTexture") to TextureDrawing.renderTexture,
             LuaValue.valueOf("renderRect") to RenderRectFunction(),
             LuaValue.valueOf("renderLine") to RenderLineFunction(),
             LuaValue.valueOf("renderPolygon") to RenderPolygonFunction(),
