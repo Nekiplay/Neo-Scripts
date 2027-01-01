@@ -1,6 +1,12 @@
 package com.nekiplay.neoscripts.client.features.lua
 
 import com.nekiplay.neoscripts.ClientMain
+import com.nekiplay.neoscripts.client.features.lua.objects.render.TwoRenderObject
+import com.nekiplay.neoscripts.common.features.lua.luaFn
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.MutableComponent
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen
@@ -10,12 +16,55 @@ import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 
 object ClientScreenRender {
-    @JvmStatic fun allow(screen: Screen): Boolean {
+    private fun draw(script: LuaClientScript, name: String, graphics: GuiGraphicsExtractor, event: LuaTable): Boolean {
+        val previous = TwoRenderObject.context
+        try {
+            TwoRenderObject.context = graphics
+            event.set("renderer", script.guiButtons.renderer(graphics))
+            return script.tools.fire(name, event)
+        } finally {
+            TwoRenderObject.context = previous
+        }
+    }
+
+    @JvmStatic fun hotbar(graphics: GuiGraphicsExtractor): Boolean {
+        val scripts = ClientMain.LUA_MANAGER?.scripts?.values ?: return true
+        val player = Minecraft.getInstance().player ?: return true
+        var allowed = true
+        for (script in scripts) {
+            if (script !is LuaClientScript || !script.tools.listens("HotbarRender")) continue
+            val event = LuaTable()
+            event.set("selected", player.inventory.selectedSlot)
+            if (!draw(script, "HotbarRender", graphics, event)) allowed = false
+        }
+        return allowed
+    }
+
+    @JvmStatic fun line(original: MutableComponent, index: Int): MutableComponent {
+        val scripts = ClientMain.LUA_MANAGER?.scripts?.values ?: return original
+        var result = original
+        for (script in scripts) {
+            if (script !is LuaClientScript || !script.tools.listens("ScoreboardLine")) continue
+            val text = result.string
+            val event = LuaTable()
+            event.set("index", index)
+            event.set("text", text)
+            script.tools.fire("ScoreboardLine", event)
+            val replacement = event.get("text").takeIf { it.isstring() }?.tojstring() ?: text
+            if (replacement != text) result = Component.literal(replacement)
+        }
+        return result
+    }
+
+    @JvmStatic fun allow(screen: Screen, graphics: GuiGraphicsExtractor, x: Int, y: Int): Boolean {
         val scripts = ClientMain.LUA_MANAGER?.scripts?.values ?: return true
         var allowed = true
         for (script in scripts) {
             if (script !is LuaClientScript || !script.tools.listens("ScreenRender")) continue
             val event = LuaTable().apply {
+                set("mouseX", x)
+                set("mouseY", y)
+                set("isCurrent", luaFn { LuaValue.valueOf(Minecraft.getInstance().gui.screen() === screen) })
                 set("screen", screen.javaClass.simpleName)
                 set("className", screen.javaClass.name)
                 set("title", screen.title.string)
@@ -23,7 +72,7 @@ object ClientScreenRender {
                 set("inventory", LuaValue.valueOf(screen is InventoryScreen || screen is CreativeModeInventoryScreen))
                 set("chest", LuaValue.valueOf(screen is AbstractContainerScreen<*> && screen.menu is ChestMenu))
             }
-            if (!script.tools.fire("ScreenRender", event)) allowed = false
+            if (!draw(script, "ScreenRender", graphics, event)) allowed = false
         }
         // The normal GUI button pass will not replace the previous frame's hit boxes.
         if (!allowed) for (script in scripts) {

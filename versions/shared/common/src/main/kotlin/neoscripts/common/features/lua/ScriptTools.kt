@@ -88,7 +88,10 @@ internal class ScriptTools(private val report: (Exception) -> Unit) {
         var allow = true
         for (callback in listeners[name]?.toList().orEmpty()) {
             try {
-                if (!applyReply(callback.call(data), data)) allow = false
+                val reply = callback.call(data)
+                if (name == "ScoreboardLine" && reply.type() == LuaValue.TSTRING) {
+                    data.set("text", reply)
+                } else if (!applyReply(reply, data)) allow = false
             } catch (e: Exception) { report(e) }
         }
         return allow

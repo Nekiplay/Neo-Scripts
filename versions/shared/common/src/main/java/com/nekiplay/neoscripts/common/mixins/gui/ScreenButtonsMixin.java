@@ -12,8 +12,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Screen.class)
 public abstract class ScreenButtonsMixin {
     @Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("HEAD"), cancellable = true)
-    private void neoscripts$beforeScreenRender(CallbackInfo ci) {
-        if (!ClientScreenRender.allow((Screen) (Object) this)) ci.cancel();
+    // #if MC_26_4
+    //| private void neoscripts$beforeScreenRender(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+    //|     int x = graphics.mouseX(), y = graphics.mouseY();
+    // #else
+    private void neoscripts$beforeScreenRender(GuiGraphicsExtractor graphics, int x, int y, float delta, CallbackInfo ci) {
+    // #endif
+        if (!ClientScreenRender.allow((Screen) (Object) this, graphics, x, y)) ci.cancel();
     }
 
     @Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At(value = "INVOKE",

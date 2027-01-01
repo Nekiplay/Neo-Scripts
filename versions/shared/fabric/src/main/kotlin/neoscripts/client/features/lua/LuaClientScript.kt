@@ -240,7 +240,7 @@ class LuaClientScript(
             }
         }
         for ((event, callbacks) in menuCallbacks) registerBindings(event.apiName, callbacks)
-        tools.install(scriptGlobals, listOf("ScreenRender", "PlayerChat", "PlayerCommand", "SystemMessage", "EntityDamage", "PlayerDamage"))
+        tools.install(scriptGlobals, listOf("ScreenRender", "HotbarRender", "ScoreboardLine", "PlayerChat", "PlayerCommand", "SystemMessage", "EntityDamage", "PlayerDamage"))
         registerBindings("SignUpdate", signCallbacks)
         registerBindings("SignSubmit", signCallbacks)
         scriptGlobals.set("registerUnloadCallback", object : OneArgFunction() {
@@ -1276,7 +1276,8 @@ class LuaClientScript(
         return allow
     }
 
-    fun onSlotClick(slot: Int, button: Int, clickType: Int) {
+    fun onSlotClick(slot: Int, button: Int, clickType: Int): Boolean {
+        var allow = true
         val callbacks = synchronized(callbacksLock) {
             slotClicksCallbacks.toTypedArray()
         }
@@ -1288,11 +1289,12 @@ class LuaClientScript(
                 t.set("button", LuaValue.valueOf(button))
                 t.set("clickType", LuaValue.valueOf(clickType))
 
-                callback.call(t)
+                if (callback.call(t).cancelled()) allow = false
             } catch (e: Exception) {
                 ClientMain.LOGGER?.error("${ClientMain.LOG_PREFIX}Error in slot click callback in ${scriptName}", e)
             }
         }
+        return allow
     }
 
     fun onInventoryItemAChange(slot: Int, stack: ItemStack): Boolean {

@@ -110,6 +110,7 @@
     "gui.ItemCountShaderMixin",
     "gui.TooltipShaderMixin",
     "gui.ScreenButtonsMixin",
+    "gui.HudRenderMixin",
     "gui.AbstractContainerScreenMixin",
     "gui.LocalAnvilMixin",
     "gui.AbstractSignEditScreenAccessor",
