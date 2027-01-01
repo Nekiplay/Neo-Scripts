@@ -44,6 +44,10 @@ class GuiButtons internal constructor(private val script: LuaClientScript, priva
     fun clear() {
         callbacks.clear()
         mouseCallbacks.clear()
+        clearHits()
+    }
+
+    internal fun clearHits() {
         hits = emptyList()
         screen = null
     }
