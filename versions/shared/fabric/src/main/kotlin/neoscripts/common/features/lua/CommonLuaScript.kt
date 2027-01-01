@@ -5,6 +5,7 @@ import com.nekiplay.neoscripts.common.features.lua.objects.misc.ArchiveLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Blocks
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.ContentLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Creator
+import com.nekiplay.neoscripts.common.features.lua.objects.misc.DJLLuaTrainer
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.EncodingLib
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.Entities
 import com.nekiplay.neoscripts.common.features.lua.objects.misc.FFILib
@@ -62,6 +63,7 @@ open class CommonLuaScript(scriptName: String, manager: LuaManager) : Script(scr
     protected var tcpLib: TCPLib? = null
     protected var udpLib: UDPLib? = null
     protected var threadLib: ThreadLib? = null
+    protected var djlLibrary: DJLLuaTrainer? = null
     protected var ffi: FFILib? = null
     protected var http: HttpClientLib? = null
 
@@ -176,6 +178,11 @@ open class CommonLuaScript(scriptName: String, manager: LuaManager) : Script(scr
             "ffi" -> {
                 if (ffi == null) ffi = FFILib()
                 ffi!!
+            }
+            "djl" -> {
+                if (djlLibrary == null)
+                    djlLibrary = DJLLuaTrainer(manager)
+                djlLibrary!!
             }
             "json" -> JsonLib()
             "http" -> {

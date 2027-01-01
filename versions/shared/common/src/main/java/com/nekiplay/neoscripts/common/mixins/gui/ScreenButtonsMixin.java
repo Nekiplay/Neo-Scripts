@@ -1,5 +1,6 @@
 package com.nekiplay.neoscripts.common.mixins.gui;
 
+import com.nekiplay.neoscripts.client.features.lua.ClientScreenRender;
 import com.nekiplay.neoscripts.client.features.lua.GuiButtons;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -10,6 +11,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Screen.class)
 public abstract class ScreenButtonsMixin {
+    @Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("HEAD"), cancellable = true)
+    private void neoscripts$beforeScreenRender(CallbackInfo ci) {
+        if (!ClientScreenRender.allow((Screen) (Object) this)) ci.cancel();
+    }
+
     @Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At(value = "INVOKE",
             // #if MC_26_4
             //| target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;extractDeferredElements()V"))
