@@ -1,6 +1,13 @@
 package com.nekiplay.neoscripts.common.mixins.gui;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.nekiplay.neoscripts.client.features.lua.HudOverlays;
+import net.minecraft.client.gui.Font;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import com.nekiplay.neoscripts.client.features.lua.ClientScreenRender;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
@@ -152,8 +159,8 @@ public abstract class HudRenderMixin {
     }
 
     @Inject(method = "extractTextureOverlay", at = @At("HEAD"), cancellable = true)
-    private void neoscripts$textures(CallbackInfo ci) {
-        if (ClientScreenRender.hidden("textures")) ci.cancel();
+    private void neoscripts$textures(GuiGraphicsExtractor gui, Identifier id, float alpha, CallbackInfo ci) {
+        if (ClientScreenRender.hidden("textures") || !HudOverlays.texture(gui, id, alpha)) ci.cancel();
     }
 
     @Inject(method = "extractSpyglassOverlay", at = @At("HEAD"), cancellable = true)
@@ -179,5 +186,44 @@ public abstract class HudRenderMixin {
     @Inject(method = "extractSavingIndicator", at = @At("HEAD"), cancellable = true)
     private void neoscripts$saving(CallbackInfo ci) {
         if (ClientScreenRender.hidden("saving")) ci.cancel();
+    }
+
+    @ModifyArg(method = "displayScoreboardSidebar", index = 1, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIIZ)V"))
+    private Component neoscripts$sidebarText(Component original) {
+        return HudOverlays.text("scoreboard", original);
+    }
+
+    @Unique
+    private static void neoscripts$label(String source, GuiGraphicsExtractor gui, Font font, Component original,
+                                         int x, int y, int width, int color, Operation<Void> draw) {
+        Component text = HudOverlays.text(source, original);
+        if (text != original) {
+            if (text.getString().isEmpty()) return;
+            width = font.width(text);
+            x = -width / 2;
+        }
+        draw.call(gui, font, text, x, y, width, color);
+    }
+
+    @WrapOperation(method = "extractOverlayMessage", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;textWithBackdrop(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIII)V"))
+    private void neoscripts$actionbarText(GuiGraphicsExtractor gui, Font font, Component text,
+            int x, int y, int width, int color, Operation<Void> draw) {
+        neoscripts$label("actionbar", gui, font, text, x, y, width, color, draw);
+    }
+
+    @WrapOperation(method = "extractTitle", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;textWithBackdrop(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIII)V"))
+    private void neoscripts$titleText(GuiGraphicsExtractor gui, Font font, Component text,
+            int x, int y, int width, int color, Operation<Void> draw) {
+        neoscripts$label("title", gui, font, text, x, y, width, color, draw);
+    }
+
+    @WrapOperation(method = "extractTitle", at = @At(value = "INVOKE", ordinal = 1,
+            target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;textWithBackdrop(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIII)V"))
+    private void neoscripts$subtitleText(GuiGraphicsExtractor gui, Font font, Component text,
+            int x, int y, int width, int color, Operation<Void> draw) {
+        neoscripts$label("subtitle", gui, font, text, x, y, width, color, draw);
     }
 }

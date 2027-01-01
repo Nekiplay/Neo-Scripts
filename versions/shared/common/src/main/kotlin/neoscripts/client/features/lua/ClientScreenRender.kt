@@ -18,7 +18,7 @@ import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 
 object ClientScreenRender {
-    private fun draw(script: LuaClientScript, name: String, graphics: GuiGraphicsExtractor, event: LuaTable): Boolean {
+    internal fun draw(script: LuaClientScript, name: String, graphics: GuiGraphicsExtractor, event: LuaTable): Boolean {
         val previous = TwoRenderObject.context
         try {
             TwoRenderObject.context = graphics

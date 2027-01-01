@@ -111,6 +111,7 @@
     "gui.TooltipShaderMixin",
     "gui.ScreenButtonsMixin",
     "gui.HudRenderMixin",
+    "gui.BossTextMixin",
     "gui.TabOverlayMixin",
     "gui.ExperienceBarMixin",
     "gui.SpectatorGuiMixin",
