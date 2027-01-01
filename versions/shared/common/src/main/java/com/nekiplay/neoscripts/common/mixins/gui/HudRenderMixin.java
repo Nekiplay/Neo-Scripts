@@ -14,6 +14,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Hud.class)
 public abstract class HudRenderMixin {
     @Unique private int neoscripts$line;
+    @org.spongepowered.asm.mixin.Shadow private net.minecraft.network.chat.Component overlayMessageString;
+    @org.spongepowered.asm.mixin.Shadow private int overlayMessageTime;
 
     @Inject(method = "extractRenderState", at = @At("HEAD"))
     // #if MC_26_4
@@ -21,7 +23,7 @@ public abstract class HudRenderMixin {
     // #else
     private void neoscripts$hud(GuiGraphicsExtractor graphics, net.minecraft.client.DeltaTracker delta, CallbackInfo ci) {
     // #endif
-        ClientScreenRender.beginHud(graphics);
+        ClientScreenRender.beginHud(graphics, overlayMessageString, overlayMessageTime);
     }
 
     // NeoForge splits the level into its own HUD layer.

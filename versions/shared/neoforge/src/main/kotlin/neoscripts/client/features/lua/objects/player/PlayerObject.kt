@@ -133,6 +133,12 @@ class PlayerObject(private val owner: LuaClientScript) : LuaValue() {
             put(valueOf("getOpenContainer"), object : VarArgFunction() {
                 override fun invoke(args: Varargs): LuaValue = ClientMenu.current()?.handle ?: NIL
             })
+            put(LuaValue.valueOf("getOxygen"), luaFn {
+                LuaValue.valueOf(mc.player?.airSupply?.coerceAtLeast(0) ?: 0)
+            })
+            put(LuaValue.valueOf("getMaxOxygen"), luaFn {
+                LuaValue.valueOf(mc.player?.maxAirSupply ?: 0)
+            })
             put(LuaValue.valueOf("input"), InputObject())
             put(LuaValue.valueOf("inventory"), InventoryObject())
             put(LuaValue.valueOf("network"), NetworkObject())

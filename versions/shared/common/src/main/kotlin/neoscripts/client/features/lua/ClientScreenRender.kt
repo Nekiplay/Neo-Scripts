@@ -1,6 +1,8 @@
 package com.nekiplay.neoscripts.client.features.lua
 
 import com.nekiplay.neoscripts.ClientMain
+import com.nekiplay.neoscripts.client.sugar.getFormattedString
+import com.nekiplay.neoscripts.common.features.lua.objects.datatypes.LuaItemStack
 import com.nekiplay.neoscripts.client.features.lua.objects.render.TwoRenderObject
 import com.nekiplay.neoscripts.common.features.lua.luaFn
 import net.minecraft.client.Minecraft
@@ -35,7 +37,7 @@ object ClientScreenRender {
 
     @JvmStatic fun hidden(element: String) = "all" in hidden || element in hidden
 
-    @JvmStatic fun beginHud(graphics: GuiGraphicsExtractor) {
+    @JvmStatic fun beginHud(graphics: GuiGraphicsExtractor, actionBar: Component?, ticks: Int) {
         hidden = emptySet()
         actionBarLift = 0
         var itemDistance = 0
@@ -46,6 +48,13 @@ object ClientScreenRender {
             if (script !is LuaClientScript || !script.tools.listens("HudRender")) continue
             val requested = mutableSetOf<String>()
             val event = LuaTable().apply {
+                set("firstPerson", LuaValue.valueOf(Minecraft.getInstance().options.cameraType.isFirstPerson))
+                val held = player.mainHandItem
+                if (!held.isEmpty) set("heldItem", LuaItemStack(held.copy()))
+                if (ticks > 0 && actionBar != null) {
+                    set("actionBar", actionBar.getFormattedString())
+                    set("actionBarTicks", ticks)
+                }
                 set("pinItemName", luaFn { args ->
                     itemDistance = maxOf(itemDistance, args.optint(1, 70))
                     LuaValue.NIL
