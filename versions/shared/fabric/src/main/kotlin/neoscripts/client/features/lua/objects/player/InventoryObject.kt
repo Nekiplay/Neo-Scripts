@@ -87,6 +87,7 @@ import org.luaj.vm2.lib.ZeroArgFunction
             put(LuaValue.valueOf("confirmAnvil"), DoneAnvilFunction())
             put(LuaValue.valueOf("canDistribute"), InventoryDrawing.canDistribute)
             put(LuaValue.valueOf("distribute"), InventoryDrawing.distribute)
+            put(LuaValue.valueOf("swapHotbar"), InventoryDrawing.swapHotbar)
             put(LuaValue.valueOf("leftClick"), LeftClickFunction())
             put(LuaValue.valueOf("rightClick"), RightClickFunction())
             put(LuaValue.valueOf("shiftLeftClick"), ShiftLeftClickFunction())

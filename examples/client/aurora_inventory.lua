@@ -1,5 +1,6 @@
 -- Load as a client script and press E in survival. Drag with left (all) or
 -- right (half), or click to pick up and click again to place. Esc closes.
+-- Hover a slot and press 1-9 to swap with that hotbar slot (respects bindings).
 -- Shift + left click moves stacks quickly. With a stack on the cursor,
 -- sweep across several slots: left splits evenly, right places one per slot.
 -- Q drops one, Ctrl+Q drops the stack. With items on the cursor, click
@@ -39,11 +40,25 @@ local function dropItem(id, all)
     end
 end
 
--- Respect the player's Drop binding, including mouse buttons.
+-- Route hotbar shortcuts to the Lua grid, even when the vanilla slot underneath differs.
+local function swapHotbar(id, index)
+    if id and id ~= 36+index and not drag and not carried() and inv.swapHotbar then
+        inv.swapHotbar(id, index)
+    end
+end
+
+-- Respect the player's bindings, including mouse buttons.
 if onKeybindPress then
     onKeybindPress(function(e)
-        if e.name ~= "key.drop" or not active or not active() then return end
-        dropItem(hit(e.mouseX, e.mouseY), e.ctrl)
+        if not active or not active() then return end
+        local number = e.name:match("^key%.hotbar%.([1-9])$")
+        if number then
+            swapHotbar(hit(e.mouseX, e.mouseY), tonumber(number)-1)
+        elseif e.name == "key.drop" then
+            dropItem(hit(e.mouseX, e.mouseY), e.ctrl)
+        else
+            return
+        end
         return false
     end)
 end

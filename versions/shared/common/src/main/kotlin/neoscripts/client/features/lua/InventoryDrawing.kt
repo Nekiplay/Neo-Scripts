@@ -14,11 +14,11 @@ import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 
 internal object InventoryDrawing {
-    private fun menu(): AbstractContainerMenu? {
+    private fun menu(carrying: Boolean = true): AbstractContainerMenu? {
         val mc = Minecraft.getInstance()
         val screen = mc.gui.screen() as? AbstractContainerScreen<*> ?: return null
         if (screen is CreativeModeInventoryScreen || screen is LocalMenuScreen) return null
-        return mc.player?.containerMenu?.takeIf { it === screen.menu && !it.carried.isEmpty }
+        return mc.player?.containerMenu?.takeIf { it === screen.menu && it.carried.isEmpty != carrying }
     }
 
     private fun accepts(menu: AbstractContainerMenu, id: Int): Boolean {
@@ -27,6 +27,20 @@ internal object InventoryDrawing {
         return slot.isActive && menu.canDragTo(slot) && slot.mayPlace(stack) &&
             AbstractContainerMenu.canItemQuickReplace(slot, stack, true) &&
             slot.item.count < slot.getMaxStackSize(stack)
+    }
+
+    val swapHotbar = luaFn { args ->
+        val menu = menu(carrying = false) ?: return@luaFn LuaValue.FALSE
+        val id = args.checkint(1)
+        val button = args.checkint(2)
+        val slot = menu.slots.getOrNull(id) ?: return@luaFn LuaValue.FALSE
+        if (button !in 0..8 || !slot.isActive) return@luaFn LuaValue.FALSE
+        val mc = Minecraft.getInstance()
+        val player = mc.player ?: return@luaFn LuaValue.FALSE
+        val mode = mc.gameMode ?: return@luaFn LuaValue.FALSE
+        if (slot.container === player.inventory && slot.containerSlot == button) return@luaFn LuaValue.FALSE
+        mode.handleContainerInput(menu.containerId, id, button, ContainerInput.SWAP, player)
+        LuaValue.TRUE
     }
 
     val canDistribute = luaFn { args ->
